@@ -33,7 +33,7 @@
 - Every logged sale automatically records `deviceId`, `deviceName`, and `username`.
 
 ### 3. Ultra-Fast Counter Entry & Voice Logging
-- **🎤 Instant Voice-to-Entry (`< 5ms` Local Parsing):** Tap **Voice**, speak naturally (e.g., *"color print quantity 5 discounted price 200"*, *"pvc card two online"*, or *"panaflex 1200 easypaisa"*), and tap **Done & Fill**. Uses the browser's `Web Speech API` plus a zero-latency local parser (`src/lib/voiceParser.ts`) supporting English & Roman Urdu numbers, aliases, discounts, custom services, and payment modes.
+- **🎤 Instant Voice-to-Entry (`< 5ms` Local Parsing, Urdu & English):** Tap **Voice**, choose `Mix (EN)` or `Urdu (UR)`, speak naturally (e.g., *"color print quantity 5 discounted price 200"*, *"rangin print paanch"*, *"panaflex barah sau easypaisa"*), and tap **Done & Fill**. Uses the browser's `Web Speech API` (`en-PK` & `ur-PK`) plus a zero-latency local parser (`src/lib/voiceParser.ts`) supporting English, Roman Urdu, and Urdu speech transcripts, aliases, discounts, custom services, and payment modes.
 - **⚡ `1-Tap` Express Mode:** Toggle `1-Tap` ON to log frequent fixed-rate services (`Qty 1`) immediately in a single tap.
 - **🔁 Repeat Last & Quick Qty Pills:** 1-tap **Repeat Last** bar for consecutive identical orders, usage-ranked compact horizontal quick-services strip, and `×2 / ×5 / ×10 / ×20 / ×50` quantity presets.
 - **Smart Service Autocomplete + Custom Entry:** Pre-seeded with **48 Naeem Documentation services across 7 categories** (Photocopy, Color & Inkjet, Plotter, Legal/Stamp Papers, Identity & CV, Finishing & Binding, Framing & Custom Items) plus custom free-text entry.

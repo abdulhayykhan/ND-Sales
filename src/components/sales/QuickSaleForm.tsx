@@ -88,6 +88,8 @@ const QUICK_POPULAR_IDS = [
 
 const QUICK_QTY_PRESETS = [2, 5, 10, 20, 50];
 const EXPRESS_MODE_KEY = 'nd_sales_express_mode';
+const VOICE_LANG_KEY = 'nd_sales_voice_lang';
+type VoiceLang = 'en-PK' | 'ur-PK';
 
 export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
   services,
@@ -111,6 +113,13 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
 
   // Voice entry state
   const speechSupported = useMemo(() => Boolean(getSpeechRecognitionCtor()), []);
+  const [voiceLang, setVoiceLang] = useState<VoiceLang>(() => {
+    try {
+      return localStorage.getItem(VOICE_LANG_KEY) === 'ur-PK' ? 'ur-PK' : 'en-PK';
+    } catch {
+      return 'en-PK';
+    }
+  });
   const [isListening, setIsListening] = useState(false);
   const [liveTranscript, setLiveTranscript] = useState('');
   const [voiceFilledFrom, setVoiceFilledFrom] = useState<string | null>(null);
@@ -266,7 +275,7 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
     [activeServices, onError, onSaved]
   );
 
-  const startVoiceEntry = () => {
+  const startVoiceEntry = (overrideLang?: VoiceLang) => {
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
       onError('Is browser mein Voice recognition support nahi hai. Chrome ya Safari use karein.');
@@ -277,6 +286,7 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
       return;
     }
 
+    const activeLang = overrideLang || voiceLang;
     recognitionRef.current?.abort();
     finalTranscriptRef.current = '';
     interimTranscriptRef.current = '';
@@ -287,7 +297,7 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
     const rec = new Ctor();
     rec.continuous = true;
     rec.interimResults = true;
-    rec.lang = 'en-PK';
+    rec.lang = activeLang;
 
     rec.onresult = (event) => {
       let finals = '';
@@ -339,6 +349,18 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
     } catch {
       onError('Mic start nahi ho saka, dobara tap karein.');
       setIsListening(false);
+    }
+  };
+
+  const handleVoiceLangChange = (nextLang: VoiceLang) => {
+    setVoiceLang(nextLang);
+    try {
+      localStorage.setItem(VOICE_LANG_KEY, nextLang);
+    } catch {
+      // Ignore storage errors
+    }
+    if (isListening) {
+      startVoiceEntry(nextLang);
     }
   };
 
@@ -583,11 +605,11 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
           {speechSupported && !isListening && (
             <button
               type="button"
-              onClick={startVoiceEntry}
+              onClick={() => startVoiceEntry()}
               className="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-bold flex items-center gap-1.5 transition active:scale-95"
             >
               <Mic className="w-3.5 h-3.5 text-sky-300" />
-              <span>Voice</span>
+              <span>Voice ({voiceLang === 'ur-PK' ? 'UR' : 'EN'})</span>
             </button>
           )}
 
@@ -621,22 +643,46 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
       {/* Live Voice Listening Panel */}
       {isListening && (
         <div className="rounded-xl bg-sky-950/50 border border-sky-400/40 p-3 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping" />
               <span className="text-xs font-bold text-sky-200">
-                Listening... Bolein
+                Listening ({voiceLang === 'ur-PK' ? 'Urdu' : 'English / Mix'})...
               </span>
             </div>
-            <span className="text-[10px] text-dim hidden sm:inline">
-              e.g. &quot;color print quantity 5 discounted price 200&quot;
-            </span>
+
+            <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#040d1a] border border-white/10">
+              <button
+                type="button"
+                onClick={() => handleVoiceLangChange('en-PK')}
+                className={`px-2 py-1 rounded-md text-[10px] font-bold transition ${
+                  voiceLang === 'en-PK'
+                    ? 'bg-sky-400 text-navy'
+                    : 'text-dim hover:text-cream'
+                }`}
+              >
+                Mix (EN)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleVoiceLangChange('ur-PK')}
+                className={`px-2 py-1 rounded-md text-[10px] font-bold transition ${
+                  voiceLang === 'ur-PK'
+                    ? 'bg-gold text-navy'
+                    : 'text-dim hover:text-cream'
+                }`}
+              >
+                Urdu (UR)
+              </button>
+            </div>
           </div>
 
           <div className="rounded-lg bg-[#040d1a]/90 border border-white/10 px-3 py-2 min-h-[38px] text-sm text-cream font-medium">
             {liveTranscript || (
               <span className="text-dim/70 text-xs">
-                Bolna shuru karein (maslan: &quot;color print quantity 5 discounted price 200&quot;)...
+                {voiceLang === 'ur-PK'
+                  ? 'Urdu mein bolein: "rangin print panch discounted price do sau" ya "photocopy das"...'
+                  : 'Bolein: "color print quantity 5 discounted price 200"...'}
               </span>
             )}
           </div>
@@ -782,7 +828,7 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
               {speechSupported && (
                 <button
                   type="button"
-                  onClick={isListening ? finishVoiceEntry : startVoiceEntry}
+                  onClick={isListening ? finishVoiceEntry : () => startVoiceEntry()}
                   aria-label={isListening ? 'Stop and fill voice' : 'Start voice entry'}
                   className={`p-1.5 rounded-lg transition ${
                     isListening

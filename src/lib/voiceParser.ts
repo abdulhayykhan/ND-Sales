@@ -41,15 +41,23 @@ const NUMBER_WORDS: Record<string, number> = {
   twelve: 12,
   barah: 12,
   thirteen: 13,
+  terah: 13,
   fourteen: 14,
+  chaudah: 14,
   fifteen: 15,
   pandrah: 15,
   sixteen: 16,
+  solah: 16,
   seventeen: 17,
+  satrah: 17,
   eighteen: 18,
+  atharah: 18,
   nineteen: 19,
+  unnis: 19,
   twenty: 20,
   bees: 20,
+  pachees: 25,
+  pachis: 25,
   thirty: 30,
   tees: 30,
   forty: 40,
@@ -66,18 +74,147 @@ const NUMBER_WORDS: Record<string, number> = {
   nabbe: 90,
   hundred: 100,
   sau: 100,
+  thousand: 1000,
+  hazar: 1000,
+  hazaar: 1000,
 };
 
-function normalizeTranscript(raw: string): string {
-  let s = raw
-    .toLowerCase()
-    .replace(/,/g, '')
-    .replace(/rs\.?/g, ' rs ')
-    .replace(/pkr/g, ' rs ');
+// Map Urdu script number words and common shop vocabulary into normalized tokens
+const URDU_WORD_REPLACEMENTS: [RegExp, string][] = [
+  // Urdu/Arabic digits -> ASCII digits
+  [/[۰٠]/g, '0'],
+  [/[۱١]/g, '1'],
+  [/[۲٢]/g, '2'],
+  [/[۳٣]/g, '3'],
+  [/[۴٤]/g, '4'],
+  [/[۵٥]/g, '5'],
+  [/[۶٦]/g, '6'],
+  [/[۷٧]/g, '7'],
+  [/[۸٨]/g, '8'],
+  [/[۹٩]/g, '9'],
 
-  // Normalize common speech-to-text variants for shop terms
+  // Compound Urdu numbers (hundreds & thousands)
+  [/بارہ\s*سو/g, ' 1200 '],
+  [/پندرہ\s*سو/g, ' 1500 '],
+  [/گیارہ\s*سو/g, ' 1100 '],
+  [/تیرہ\s*سو/g, ' 1300 '],
+  [/چودہ\s*سو/g, ' 1400 '],
+  [/سولہ\s*سو/g, ' 1600 '],
+  [/سترہ\s*سو/g, ' 1700 '],
+  [/اٹھارہ\s*سو/g, ' 1800 '],
+  [/ایک\s*ہزار/g, ' 1000 '],
+  [/دو\s*ہزار/g, ' 2000 '],
+  [/تین\s*ہزار/g, ' 3000 '],
+  [/پانچ\s*ہزار/g, ' 5000 '],
+  [/ایک\s*سو/g, ' 100 '],
+  [/دو\s*سو/g, ' 200 '],
+  [/تین\s*سو/g, ' 300 '],
+  [/چار\s*سو/g, ' 400 '],
+  [/پانچ\s*سو/g, ' 500 '],
+  [/چھ\s*سو/g, ' 600 '],
+  [/سات\s*سو/g, ' 700 '],
+  [/آٹھ\s*سو/g, ' 800 '],
+  [/نو\s*سو/g, ' 900 '],
+
+  // Basic Urdu numbers
+  [/پچاس/g, ' 50 '],
+  [/چالیس/g, ' 40 '],
+  [/پچیس/g, ' 25 '],
+  [/تیس/g, ' 30 '],
+  [/بیس/g, ' 20 '],
+  [/پندرہ/g, ' 15 '],
+  [/بارہ/g, ' 12 '],
+  [/گیارہ/g, ' 11 '],
+  [/ساٹھ/g, ' 60 '],
+  [/ستر/g, ' 70 '],
+  [/اسی/g, ' 80 '],
+  [/نوے/g, ' 90 '],
+  [/ہزار/g, ' 1000 '],
+  [/دس/g, ' 10 '],
+  [/نو(?!ٹ)/g, ' 9 '],
+  [/آٹھ/g, ' 8 '],
+  [/سات/g, ' 7 '],
+  [/چھ/g, ' 6 '],
+  [/پانچ/g, ' 5 '],
+  [/چار/g, ' 4 '],
+  [/تین/g, ' 3 '],
+  [/دو(?=\s|$)/g, ' 2 '],
+  [/ایک/g, ' 1 '],
+  [/سو(?=\s|$)/g, ' 100 '],
+
+  // Urdu payment, quantity, rate, and discount keywords
+  [/ڈسکاؤنٹڈ\s*پرائس|ڈسکاؤنٹ\s*پرائس|ڈسکاؤنٹ\s*کے\s*بعد|فائنل\s*پرائس|فائنل\s*رقم/g, ' discounted price '],
+  [/ڈسکاؤنٹ|رعایت|چھوٹ/g, ' discount '],
+  [/کم(?=\s|$)/g, ' kam '],
+  [/تعداد|مقدار|عدد|نگ|کاپیاں|کاپی(?!\s*پرنٹ)/g, ' quantity '],
+  [/ریٹ|قیمت|چارجز|فیس|رقم/g, ' rate '],
+  [/روپے|روپیہ/g, ' rs '],
+  [/کیش|نقد/g, ' cash '],
+  [/آن\s*لائن|آنلائن/g, ' online '],
+  [/ایزی\s*پیسہ/g, ' easypaisa '],
+  [/جاز\s*کیش/g, ' jazzcash '],
+  [/بینک|ٹرانسفر/g, ' bank '],
+  [/کسٹم/g, ' custom '],
+  [/والا|والی|والے|کے|کی|کا|میں|اور/g, ' '],
+
+  // Urdu shop service vocabulary -> catalog terms
+  [/فوٹو\s*کاپی/g, ' photocopy '],
+  [/رنگین\s*پرنٹ|کلر\s*پرنٹ/g, ' color print '],
+  [/بلیک\s*اینڈ\s*وائٹ|سادہ\s*پرنٹ|کالا\s*پرنٹ/g, ' bw print '],
+  [/گلسی\s*اسٹیکر|گلاسی\s*اسٹیکر/g, ' glossy sticker '],
+  [/ٹرانسپیرنٹ\s*اسٹیکر/g, ' transparent sticker '],
+  [/گلسی\s*پرنٹ|گلاسی\s*پرنٹ/g, ' glossy print '],
+  [/میٹ\s*پرنٹ/g, ' matte print '],
+  [/پلاٹر/g, ' plotter '],
+  [/اسٹامپ\s*پیپر|اشٹام\s*پیپر|اسٹام|اشٹام/g, ' stamp paper '],
+  [/حلف\s*نامہ|بیان\s*حلفی/g, ' affidavit '],
+  [/اقرار\s*نامہ|معاہدہ|کرایہ\s*نامہ/g, ' agreement '],
+  [/ای\s*اسٹامپ|ای\s*چالان|چالان/g, ' estamp challan '],
+  [/پاسپورٹ\s*سائز|پاسپورٹ\s*تصاویر|پاسپورٹ\s*تصویر|تصاویر|تصویر|فوٹو/g, ' passport size pics '],
+  [/نادرا|بائیو\s*میٹرک|بائیومیٹرک|تصدیق/g, ' nadra biometric '],
+  [/پی\s*وی\s*سی\s*کارڈ|پی\s*وی\s*سی/g, ' pvc card '],
+  [/ہارڈ\s*کوٹنگ/g, ' hard coating card '],
+  [/پروفیشنل\s*سی\s*وی|کینوا\s*سی\s*وی/g, ' professional canva cv '],
+  [/سی\s*وی|ریزیومے/g, ' cv resume '],
+  [/لرنر\s*لائسنس|لائسنس/g, ' learners license '],
+  [/سافٹ\s*لامینیشن|نرم\s*لامینیشن/g, ' soft lamination '],
+  [/ہارڈ\s*لامینیشن|سخت\s*لامینیشن/g, ' hard lamination '],
+  [/لامینیشن/g, ' lamination '],
+  [/اسپائرل\s*بائنڈنگ|اسپائرل/g, ' spiral binding '],
+  [/تھیسس\s*بائنڈنگ|تھیسس/g, ' thesis binding '],
+  [/بائنڈنگ/g, ' binding '],
+  [/کورنگ|کور/g, ' covering '],
+  [/فوٹو\s*فریم|فریم/g, ' photo frame '],
+  [/مگ\s*پرنٹنگ|مگ/g, ' mug printing '],
+  [/فلیش\s*اسٹامپ|مہر/g, ' flash stamp '],
+  [/وزٹنگ\s*کارڈ|بزنس\s*کارڈ/g, ' visiting card '],
+  [/ڈبل\s*سائیڈ|دونوں\s*طرف/g, ' double side '],
+  [/سنگل\s*سائیڈ|ایک\s*طرف/g, ' single side '],
+  [/بارکوڈ\s*اسٹینڈی|اسٹینڈی/g, ' barcode standee '],
+  [/پینا\s*فلیکس|پینافلیکس|فلیکس|بینر/g, ' panaflex '],
+  [/گاڑی\s*ٹیکس|وہیکل\s*ٹیکس|ٹیکس/g, ' vehicle tax '],
+  [/آن\s*لائن\s*اپلائی|اپلیکیشن/g, ' online applications '],
+  [/اے\s*تھری|اے\s*3/g, ' a3 '],
+  [/اے\s*فور|اے\s*4/g, ' a4 '],
+  [/اے\s*فائیو|اے\s*5/g, ' a5 '],
+  [/پرنٹ/g, ' print '],
+  [/کارڈ/g, ' card '],
+  [/نوٹ/g, ' note '],
+];
+
+function normalizeTranscript(raw: string): string {
+  let s = raw.toLowerCase().replace(/,/g, '');
+
+  for (const [pattern, replacement] of URDU_WORD_REPLACEMENTS) {
+    s = s.replace(pattern, replacement);
+  }
+
+  s = s.replace(/rs\.?/g, ' rs ').replace(/pkr/g, ' rs ');
+
+  // Normalize common English / Roman Urdu speech-to-text variants
   s = s
     .replace(/\bphoto\s+copy\b/g, 'photocopy')
+    .replace(/\brangin\b|\brangeen\b/g, 'color')
     .replace(/\bbio\s+metric(s)?\b/g, 'biometric')
     .replace(/\be\s*-?\s*stamp\b/g, 'estamp')
     .replace(/\bpana\s+flex\b/g, 'panaflex')
@@ -91,16 +228,22 @@ function normalizeTranscript(raw: string): string {
     .replace(/\ba\s+(?:five|5)\b/g, 'a5')
     .replace(/\b(?:one|1)\s*(?:x|by)\s*(?:one|1)\b/g, '1x1')
     .replace(/\bsingle\s+sided\b/g, 'single side')
-    .replace(/\bdouble\s+sided\b/g, 'double side');
+    .replace(/\bdouble\s+sided\b/g, 'double side')
+    .replace(/\b(?:rupay|rupaye|rupiah|rupiye)\b/g, 'rs')
+    .replace(/\b(?:chhoot|choot|riayat)\b/g, 'discount');
 
-  // Convert standalone number words (handle "two hundred" / "do sau" style first)
+  // Convert spoken compound numbers ("two hundred", "barah sau", "do hazar")
   s = s.replace(
-    /\b(one|ek|aik|two|do|three|teen|four|char|chaar|five|paanch|panch|six|chhe|che|seven|saat|eight|aath|nine|nau|ten|das)\s+(hundred|sau)\b/g,
+    /\b(one|ek|aik|two|do|three|teen|four|char|chaar|five|paanch|panch|six|chhe|che|seven|saat|eight|aath|nine|nau|ten|das|eleven|gyarah|twelve|barah|thirteen|terah|fourteen|chaudah|fifteen|pandrah|sixteen|solah|seventeen|satrah|eighteen|atharah)\s+(hundred|sau)\b/g,
     (_, mult: string) => String((NUMBER_WORDS[mult] || 1) * 100)
+  );
+  s = s.replace(
+    /\b(one|ek|aik|two|do|three|teen|four|char|chaar|five|paanch|panch|six|chhe|che|seven|saat|eight|aath|nine|nau|ten|das)\s+(thousand|hazar|hazaar)\b/g,
+    (_, mult: string) => String((NUMBER_WORDS[mult] || 1) * 1000)
   );
 
   s = s.replace(
-    /\b(zero|one|ek|aik|two|do|three|teen|four|char|chaar|five|paanch|panch|six|chhe|che|seven|saat|eight|aath|nine|nau|ten|das|eleven|gyarah|twelve|barah|thirteen|fourteen|fifteen|pandrah|sixteen|seventeen|eighteen|nineteen|twenty|bees|thirty|tees|forty|chalis|fifty|pachas|sixty|saath|seventy|sattar|eighty|assi|ninety|nabbe|hundred|sau)\b/g,
+    /\b(zero|one|ek|aik|two|do|three|teen|four|char|chaar|five|paanch|panch|six|chhe|che|seven|saat|eight|aath|nine|nau|ten|das|eleven|gyarah|twelve|barah|thirteen|terah|fourteen|chaudah|fifteen|pandrah|sixteen|solah|seventeen|satrah|eighteen|atharah|nineteen|unnis|twenty|bees|pachees|pachis|thirty|tees|forty|chalis|fifty|pachas|sixty|saath|seventy|sattar|eighty|assi|ninety|nabbe|hundred|sau|thousand|hazar|hazaar)\b/g,
     (word) => String(NUMBER_WORDS[word] ?? word)
   );
 
@@ -112,14 +255,18 @@ function toTitleCase(input: string): string {
     .trim()
     .split(/\s+/)
     .filter(Boolean)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .map((w) => (/^[a-z]/.test(w) ? w.charAt(0).toUpperCase() + w.slice(1) : w))
     .join(' ');
 }
 
 function scoreServiceMatch(query: string, srv: ServiceItem): number {
   const qTokens = query
     .split(/\s+/)
-    .filter((t) => t.length > 0 && !['on', 'in', 'of', 'the', 'ka', 'ke', 'ki', 'for', 'with'].includes(t));
+    .filter(
+      (t) =>
+        t.length > 0 &&
+        !['on', 'in', 'of', 'the', 'ka', 'ke', 'ki', 'for', 'with'].includes(t)
+    );
   if (qTokens.length === 0) return 0;
 
   const targetText = [srv.name, ...(srv.aliases || [])]
@@ -128,7 +275,11 @@ function scoreServiceMatch(query: string, srv: ServiceItem): number {
     .replace(/[^a-z0-9\s]/g, ' ');
   const targetTokens = targetText.split(/\s+/).filter(Boolean);
 
-  const nameClean = srv.name.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  const nameClean = srv.name
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   const qClean = qTokens.join(' ');
 
   if (nameClean === qClean) return 1000;
@@ -138,7 +289,10 @@ function scoreServiceMatch(query: string, srv: ServiceItem): number {
   for (const qt of qTokens) {
     if (targetTokens.some((tt) => tt === qt)) {
       matchedTokens += 1.2;
-    } else if (qt.length >= 3 && targetTokens.some((tt) => tt.startsWith(qt) || qt.startsWith(tt))) {
+    } else if (
+      qt.length >= 3 &&
+      targetTokens.some((tt) => tt.startsWith(qt) || qt.startsWith(tt))
+    ) {
       matchedTokens += 0.9;
     } else if (qt.length >= 4 && targetText.includes(qt)) {
       matchedTokens += 0.6;
@@ -147,7 +301,6 @@ function scoreServiceMatch(query: string, srv: ServiceItem): number {
 
   if (matchedTokens === 0) return 0;
 
-  // Favor concise/exact matches (e.g. "color print" -> Color Print (A4) over A3 Color Print unless A3 spoken)
   const coverage = matchedTokens / qTokens.length;
   if (qTokens.length >= 2 && coverage < 0.48) return 0;
 
@@ -160,7 +313,12 @@ function scoreServiceMatch(query: string, srv: ServiceItem): number {
   if (/\b200\b/.test(nameClean) && !qTokens.includes('200')) score -= 35;
   if (/\b100\b/.test(nameClean) && !qTokens.includes('100')) score -= 25;
   if (/\bdouble\b/.test(nameClean) && !qTokens.includes('double')) score -= 30;
-  if (/\bcanva\b/.test(nameClean) && !qTokens.includes('canva') && !qTokens.includes('pro') && !qTokens.includes('professional')) {
+  if (
+    /\bcanva\b/.test(nameClean) &&
+    !qTokens.includes('canva') &&
+    !qTokens.includes('pro') &&
+    !qTokens.includes('professional')
+  ) {
     score -= 30;
   }
 
@@ -177,7 +335,10 @@ export function parseVoiceSaleCommand(
   let paymentMode: PaymentMode | null = null;
   if (/\b(online|jazz\s*cash|easypaisa|bank|transfer|nayapay|sadapay|raast)\b/.test(working)) {
     paymentMode = 'online';
-    working = working.replace(/\b(online|jazz\s*cash|easypaisa|bank|transfer|nayapay|sadapay|raast)\b/g, ' ');
+    working = working.replace(
+      /\b(online|jazz\s*cash|easypaisa|bank|transfer|nayapay|sadapay|raast)\b/g,
+      ' '
+    );
   } else if (/\bcash\b/.test(working)) {
     paymentMode = 'cash';
     working = working.replace(/\bcash\b/g, ' ');
@@ -206,8 +367,9 @@ export function parseVoiceSaleCommand(
   // 3. Explicit unit rate extraction
   let explicitRate: number | null = null;
   const rateMatch =
-    working.match(/\b(?:rate|unit\s*price|price|amount|charges|fee|rs)\s*(?:is|of|:)?\s*(\d+)\b/) ||
-    working.match(/\b(\d+)\s*(?:rupees|rs|wala)\b/);
+    working.match(
+      /\b(?:rate|unit\s*price|price|amount|charges|fee|rs)\s*(?:is|of|:)?\s*(\d+)\b/
+    ) || working.match(/\b(\d+)\s*(?:rupees|rs|wala)\b/);
   if (rateMatch) {
     explicitRate = Number(rateMatch[1]);
     working = working.replace(rateMatch[0], ' ');
@@ -243,7 +405,6 @@ export function parseVoiceSaleCommand(
       .replace(/\s+/g, ' ')
       .trim();
   } else {
-    // Only extract numbers outside the stamp denomination phrase
     const stampPhrase = protectedStamp[0];
     const withoutStamp = workingForMatch.replace(stampPhrase, ' __STAMP__ ');
     workingForMatch = withoutStamp
@@ -258,7 +419,10 @@ export function parseVoiceSaleCommand(
 
   // Strip stray filler words from service candidate
   const serviceQuery = workingForMatch
-    .replace(/\b(log|entry|add|save|make|new|custom|for|please|rs|rupees|mein|ka|ki|ke)\b/g, ' ')
+    .replace(
+      /\b(log|entry|add|save|make|new|custom|for|please|rs|rupees|mein|ka|ki|ke)\b/g,
+      ' '
+    )
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -285,7 +449,6 @@ export function parseVoiceSaleCommand(
 
   if (matchedService) {
     if (matchedService.isVariablePrice) {
-      // Variable service: standalone number is likely price unless qty missing and 2 numbers exist
       if (unitPrice === null && trailingNumbers.length > 0) {
         if (explicitQty === null && trailingNumbers.length >= 2) {
           qty = Math.max(1, trailingNumbers[0]);
@@ -297,7 +460,6 @@ export function parseVoiceSaleCommand(
         qty = Math.max(1, trailingNumbers[0]);
       }
     } else {
-      // Fixed/default-rate catalog service
       if (explicitQty === null && trailingNumbers.length > 0) {
         qty = Math.max(1, trailingNumbers[0]);
         if (unitPrice === null && trailingNumbers.length >= 2) {
@@ -309,7 +471,6 @@ export function parseVoiceSaleCommand(
       }
     }
   } else {
-    // Custom service: if no explicit rate, infer from standalone numbers
     if (unitPrice === null && trailingNumbers.length > 0) {
       if (explicitQty === null && trailingNumbers.length >= 2) {
         qty = Math.max(1, trailingNumbers[0]);
@@ -322,7 +483,7 @@ export function parseVoiceSaleCommand(
     }
   }
 
-  // Apply "discount 50" (discountOff) if spoken instead of discounted final price
+  // Apply "discount 50" / "50 kam" (discountOff) if spoken instead of discounted final price
   if (discountedPrice === null && discountOff !== null && unitPrice !== null) {
     const calc = unitPrice * qty;
     discountedPrice = Math.max(0, calc - discountOff);
