@@ -17,7 +17,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'logo.webp', 'apple-touch-icon.png'],
+      includeAssets: ['favicon.svg', 'favicon.png', 'logo.webp', 'logo.jpg', 'apple-touch-icon.png'],
       manifest: {
         name: 'ND-Sales — Naeem Documentation',
         short_name: 'ND-Sales',
