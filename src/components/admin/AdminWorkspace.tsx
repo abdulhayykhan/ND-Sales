@@ -216,6 +216,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
           <div className="max-w-3xl">
             <QuickSaleForm
               services={services}
+              recentSales={sales}
               onSaved={onSuccess}
               onError={onError}
             />

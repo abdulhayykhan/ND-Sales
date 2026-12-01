@@ -131,6 +131,7 @@ export const ReceptionWorkspace: React.FC<ReceptionWorkspaceProps> = ({
           <div className="space-y-5">
             <QuickSaleForm
               services={services}
+              recentSales={sales}
               onSaved={onSuccess}
               onError={onError}
             />

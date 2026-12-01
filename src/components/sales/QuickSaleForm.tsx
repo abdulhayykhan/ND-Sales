@@ -1,22 +1,27 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Banknote,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CreditCard,
   Minus,
   Plus,
+  Repeat,
   Search,
   Sparkles,
   Tag,
   X,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { formatPKR } from '../../lib/format';
 import { createSaleEntry } from '../../lib/salesService';
-import { PaymentMode, SaleDraft, ServiceItem } from '../../types';
+import { PaymentMode, SaleDraft, SaleEntry, ServiceItem } from '../../types';
 
 interface QuickSaleFormProps {
   services: ServiceItem[];
+  recentSales?: SaleEntry[];
   onSaved: (message: string) => void;
   onError: (message: string) => void;
 }
@@ -33,8 +38,12 @@ const QUICK_POPULAR_IDS = [
   'spiral-binding',
 ];
 
+const QUICK_QTY_PRESETS = [2, 5, 10, 20, 50];
+const EXPRESS_MODE_KEY = 'nd_sales_express_mode';
+
 export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
   services,
+  recentSales = [],
   onSaved,
   onError,
 }) => {
@@ -42,18 +51,69 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
   const serviceInputRef = useRef<HTMLInputElement>(null);
   const rateInputRef = useRef<HTMLInputElement>(null);
 
+  const [expressMode, setExpressMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(EXPRESS_MODE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [extrasOpen, setExtrasOpen] = useState(false);
+  const [lastLoggedDraft, setLastLoggedDraft] = useState<SaleDraft | null>(null);
+
   const activeServices = useMemo(
     () => services.filter((s) => s.active),
     [services]
   );
 
-  const popularServices = useMemo(
-    () =>
-      QUICK_POPULAR_IDS.map((id) =>
-        activeServices.find((s) => s.id === id)
-      ).filter((s): s is ServiceItem => Boolean(s)),
-    [activeServices]
-  );
+  // Rank frequent services by real usage in recentSales, backfilled with shop defaults
+  const popularServices = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const s of recentSales) {
+      if (s.serviceId) {
+        counts.set(s.serviceId, (counts.get(s.serviceId) || 0) + 1);
+      }
+    }
+
+    const byId = new Map(activeServices.map((s) => [s.id, s]));
+    const rankedIds = Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([id]) => id)
+      .filter((id) => byId.has(id));
+
+    const combined: ServiceItem[] = [];
+    const seen = new Set<string>();
+
+    for (const id of [...rankedIds, ...QUICK_POPULAR_IDS]) {
+      if (seen.has(id)) continue;
+      const srv = byId.get(id);
+      if (srv) {
+        seen.add(id);
+        combined.push(srv);
+      }
+      if (combined.length >= 9) break;
+    }
+    return combined;
+  }, [activeServices, recentSales]);
+
+  const repeatCandidate: SaleDraft | null = useMemo(() => {
+    if (lastLoggedDraft) return lastLoggedDraft;
+    const latest = recentSales[0];
+    if (!latest) return null;
+    return {
+      serviceName: latest.serviceName,
+      serviceId: latest.serviceId,
+      category: latest.category,
+      isCustom: latest.isCustom,
+      qty: latest.qty,
+      unitPrice: latest.unitPrice,
+      calculatedPrice: latest.calculatedPrice,
+      finalPrice: latest.finalPrice,
+      discountAmount: latest.discountAmount,
+      paymentMode: latest.paymentMode,
+      note: latest.note,
+    };
+  }, [lastLoggedDraft, recentSales]);
 
   const [serviceInput, setServiceInput] = useState('');
   const [selectedService, setSelectedService] = useState<ServiceItem | null>(null);
@@ -66,6 +126,31 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('cash');
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // Global keyboard shortcut: press "/" outside inputs to focus Service search
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if (e.key !== '/') return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      e.preventDefault();
+      serviceInputRef.current?.focus();
+    };
+    window.addEventListener('keydown', onGlobalKey);
+    return () => window.removeEventListener('keydown', onGlobalKey);
+  }, []);
+
+  const toggleExpressMode = () => {
+    setExpressMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(EXPRESS_MODE_KEY, String(next));
+      } catch {
+        // Ignore storage restrictions
+      }
+      return next;
+    });
+  };
 
   const suggestions = useMemo(() => {
     const q = serviceInput.trim().toLowerCase();
@@ -93,6 +178,31 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
     return scored.slice(0, 10).map((x) => x.srv);
   }, [activeServices, serviceInput]);
 
+  const submitDraft = async (draft: SaleDraft, prefix = 'Saved') => {
+    if (submitting || !user || !device) return;
+    setSubmitting(true);
+    try {
+      await createSaleEntry(draft, {
+        deviceId: device.id,
+        deviceName: device.name,
+        userId: user.uid,
+        username: user.username,
+      });
+      setLastLoggedDraft(draft);
+      const msg = `${prefix}: ${draft.serviceName} ×${draft.qty} — ${formatPKR(draft.finalPrice)}`;
+      resetForm();
+      onSaved(msg);
+    } catch (err) {
+      onError(
+        err instanceof Error
+          ? err.message
+          : 'Entry save nahi ho saki. Dobara try karein.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const selectCatalogService = (srv: ServiceItem) => {
     setSelectedService(srv);
     setServiceInput(srv.name);
@@ -105,6 +215,32 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
       setUnitPriceInput(String(srv.unitPrice));
     }
     setDiscountedPriceInput('');
+  };
+
+  const handlePopularTap = (srv: ServiceItem) => {
+    if (expressMode && !srv.isVariablePrice && srv.unitPrice > 0) {
+      const draft: SaleDraft = {
+        serviceName: srv.name,
+        serviceId: srv.id,
+        category: srv.category,
+        isCustom: false,
+        qty: 1,
+        unitPrice: srv.unitPrice,
+        calculatedPrice: srv.unitPrice,
+        finalPrice: srv.unitPrice,
+        discountAmount: 0,
+        paymentMode,
+        note: '',
+      };
+      void submitDraft(draft, '⚡ Express Saved');
+      return;
+    }
+    selectCatalogService(srv);
+  };
+
+  const handleRepeatLast = () => {
+    if (!repeatCandidate || submitting) return;
+    void submitDraft(repeatCandidate, '🔁 Repeated');
   };
 
   const handleServiceTextChange = (val: string) => {
@@ -160,6 +296,7 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
     setDiscountedPriceInput('');
     setPaymentMode('cash');
     setNote('');
+    setExtrasOpen(false);
     setDropdownOpen(false);
     setTimeout(() => serviceInputRef.current?.focus(), 50);
   };
@@ -183,7 +320,7 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
 
     if (isDiscountHigherThanTotal) {
       onError(
-        'Discounted price calculated price se kam honi chahiye. Agar zyada charge karna ho to upar Rate edit kar dein.'
+        'Discounted price calculated price se kam honi chahiye. Zyada ke liye upar Rate edit kar dein.'
       );
       return;
     }
@@ -208,68 +345,98 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
       note: note.trim(),
     };
 
-    setSubmitting(true);
-    try {
-      await createSaleEntry(draft, {
-        deviceId: device.id,
-        deviceName: device.name,
-        userId: user.uid,
-        username: user.username,
-      });
-      const msg = `Saved: ${draft.serviceName} ×${draft.qty} — ${formatPKR(draft.finalPrice)}`;
-      resetForm();
-      onSaved(msg);
-    } catch (err) {
-      onError(
-        err instanceof Error
-          ? err.message
-          : 'Entry save nahi ho saki. Dobara try karein.'
-      );
-    } finally {
-      setSubmitting(false);
-    }
+    await submitDraft(draft, 'Saved');
   };
 
   return (
-    <div className="glass-card rounded-2xl p-4 sm:p-6 shadow-card space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-lg font-bold text-cream flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-gold" /> Quick Sale Entry
+    <div className="glass-card rounded-2xl p-3.5 sm:p-6 shadow-card space-y-3.5 sm:space-y-4">
+      {/* Header + Express Mode Toggle */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="text-base sm:text-lg font-bold text-cream flex items-center gap-1.5">
+            <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-gold shrink-0" />
+            <span>Quick Sale Entry</span>
           </h2>
-          <p className="text-xs text-dim">
-            Service select karein ya custom kaam likhein — saare rates editable hain
+          <p className="text-[11px] text-dim hidden sm:block">
+            Service select karein ya custom likhein · <span className="font-mono text-cream/80">Enter</span> to save · <span className="font-mono text-cream/80">/</span> to search
           </p>
         </div>
-        {serviceInput && (
+
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={resetForm}
-            className="text-xs text-dim hover:text-cream flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10"
+            onClick={toggleExpressMode}
+            title="On karne par Frequent Service tap karte hi 1-tap mein save ho jati hai"
+            className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 transition ${
+              expressMode
+                ? 'bg-gold/20 border-gold text-gold2 shadow-glow'
+                : 'bg-[#040d1a] border-white/15 text-dim hover:text-cream'
+            }`}
           >
-            <X className="w-3.5 h-3.5" /> Clear
+            <Zap className={`w-3.5 h-3.5 ${expressMode ? 'text-gold fill-gold' : ''}`} />
+            <span>1-Tap {expressMode ? 'ON' : 'OFF'}</span>
           </button>
-        )}
+
+          {serviceInput && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="text-xs text-dim hover:text-cream flex items-center gap-1 px-2 py-1.5 rounded-xl bg-white/5 border border-white/10"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* 1-Tap Quick Popular Services */}
+      {/* 1-Tap Repeat Last Entry */}
+      {repeatCandidate && !serviceInput && (
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={handleRepeatLast}
+          className="w-full rounded-xl bg-gold/10 hover:bg-gold/20 active:scale-[0.99] disabled:opacity-60 border border-gold/30 px-3 py-2 flex items-center justify-between gap-2 text-left transition"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Repeat className="w-3.5 h-3.5 text-gold shrink-0" />
+            <span className="text-xs text-cream truncate">
+              Repeat: <strong className="text-gold2">{repeatCandidate.serviceName}</strong>{' '}
+              <span className="font-mono">×{repeatCandidate.qty}</span>
+            </span>
+          </div>
+          <span className="text-xs font-mono font-bold text-gold shrink-0">
+            {formatPKR(repeatCandidate.finalPrice)} ({repeatCandidate.paymentMode})
+          </span>
+        </button>
+      )}
+
+      {/* 1-Tap Popular / Top Used Services */}
       {popularServices.length > 0 && !selectedService && !serviceInput && (
         <div>
-          <p className="text-[11px] uppercase tracking-wider text-dim mb-2 font-medium">
-            Frequent Services (1-Tap)
-          </p>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex items-center justify-between mb-1.5">
+            <p className="text-[11px] uppercase tracking-wider text-dim font-medium">
+              {expressMode ? '⚡ Tap to Save Instantly (Qty 1)' : 'Frequent Services (1-Tap)'}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
             {popularServices.map((srv) => (
               <button
                 key={srv.id}
                 type="button"
-                onClick={() => selectCatalogService(srv)}
-                className="min-h-[38px] text-xs px-3 py-1.5 rounded-xl bg-[#040d1a] hover:bg-gold/15 active:scale-95 border border-white/10 hover:border-gold/40 text-cream/90 transition flex items-center gap-1.5"
+                disabled={submitting}
+                onClick={() => handlePopularTap(srv)}
+                className={`min-h-[36px] text-xs px-2.5 py-1.5 rounded-xl active:scale-95 border transition flex items-center gap-1.5 ${
+                  expressMode && !srv.isVariablePrice && srv.unitPrice > 0
+                    ? 'bg-gold/10 hover:bg-gold/20 border-gold/35 text-cream'
+                    : 'bg-[#040d1a] hover:bg-gold/15 border-white/10 hover:border-gold/40 text-cream/90'
+                }`}
               >
+                {expressMode && !srv.isVariablePrice && srv.unitPrice > 0 && (
+                  <Zap className="w-3 h-3 text-gold shrink-0" />
+                )}
                 <span>{srv.name}</span>
                 <span className="text-[11px] font-mono text-gold">
-                  {srv.unitPrice}
-                  {srv.isEditableDefault ? '+' : ''}
+                  {srv.isVariablePrice ? 'Manual' : `${srv.unitPrice}${srv.isEditableDefault ? '+' : ''}`}
                 </span>
               </button>
             ))}
@@ -277,16 +444,16 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
         </div>
       )}
 
-      <form onSubmit={handleDirectSave} className="space-y-4">
+      <form onSubmit={handleDirectSave} className="space-y-3">
         {/* Service Search / Custom Input */}
         <div className="relative">
-          <div className="flex items-center justify-between mb-1.5">
+          <div className="flex items-center justify-between mb-1">
             <label className="text-xs font-medium text-dim">
               1. Kaam / Service Name *
             </label>
             {serviceInput.trim() && (
               <span
-                className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${
+                className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
                   selectedService
                     ? 'bg-gold/15 text-gold2 border border-gold/30'
                     : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
@@ -307,8 +474,8 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
               onBlur={() => setTimeout(() => setDropdownOpen(false), 180)}
               onChange={(e) => handleServiceTextChange(e.target.value)}
               onKeyDown={handleServiceKeyDown}
-              placeholder="Type karein: photocopy, pvc, affidavit, spiral, ya koi custom kaam..."
-              className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl pl-10 pr-10 py-3.5 text-base text-cream placeholder:text-dim/50 outline-none transition"
+              placeholder="Type: photocopy, pvc, affidavit, spiral, ya custom..."
+              className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl pl-10 pr-10 py-3 text-base text-cream placeholder:text-dim/50 outline-none transition"
             />
             {serviceInput && (
               <button
@@ -330,7 +497,7 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
 
           {/* Autocomplete Dropdown */}
           {dropdownOpen && (
-            <div className="absolute left-0 right-0 mt-1.5 z-30 rounded-xl bg-[#071628] border border-white/15 shadow-card max-h-64 overflow-y-auto divide-y divide-white/5">
+            <div className="absolute left-0 right-0 mt-1.5 z-30 rounded-xl bg-[#071628] border border-white/15 shadow-card max-h-60 overflow-y-auto divide-y divide-white/5">
               {suggestions.length > 0 ? (
                 suggestions.map((srv, idx) => (
                   <button
@@ -362,29 +529,27 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
                   </button>
                 ))
               ) : (
-                <div className="px-4 py-3 text-xs text-sky-300 flex items-center justify-between">
-                  <span>
-                    No preset match —{' '}
-                    <strong className="text-cream">"{serviceInput.trim()}"</strong> custom kaam ke taur par save hoga.
-                  </span>
+                <div className="px-4 py-3 text-xs text-sky-300">
+                  No preset match —{' '}
+                  <strong className="text-cream">"{serviceInput.trim()}"</strong> custom kaam ke taur par save hoga.
                 </div>
               )}
             </div>
           )}
         </div>
 
-        {/* Row: Qty + Editable Unit Rate + Calculated Price */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {/* Qty */}
+        {/* Compact 2-Column Row on Mobile & Desktop: Qty + Editable Rate */}
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+          {/* Qty + Quick Presets */}
           <div>
-            <label className="block text-xs font-medium text-dim mb-1.5">
-              2. Quantity (Default 1)
+            <label className="block text-xs font-medium text-dim mb-1">
+              2. Quantity
             </label>
             <div className="flex items-center bg-[#040d1a] border border-white/15 rounded-xl overflow-hidden">
               <button
                 type="button"
                 onClick={() => setQty((q) => Math.max(1, q - 1))}
-                className="px-3.5 py-3 text-dim hover:text-cream hover:bg-white/5 transition"
+                className="px-3 py-2.5 text-dim hover:text-cream hover:bg-white/5 transition"
                 aria-label="Decrease quantity"
               >
                 <Minus className="w-4 h-4" />
@@ -400,19 +565,42 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
               <button
                 type="button"
                 onClick={() => setQty((q) => q + 1)}
-                className="px-3.5 py-3 text-dim hover:text-cream hover:bg-white/5 transition"
+                className="px-3 py-2.5 text-dim hover:text-cream hover:bg-white/5 transition"
                 aria-label="Increase quantity"
               >
                 <Plus className="w-4 h-4" />
               </button>
             </div>
+            <div className="flex items-center gap-1 mt-1.5 overflow-x-auto no-scrollbar">
+              {QUICK_QTY_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setQty(preset)}
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold border transition shrink-0 ${
+                    qty === preset
+                      ? 'bg-gold/20 border-gold text-gold2'
+                      : 'bg-[#040d1a] border-white/10 text-dim hover:text-cream'
+                  }`}
+                >
+                  ×{preset}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Editable Unit Rate */}
           <div>
-            <label className="block text-xs font-medium text-dim mb-1.5">
-              3. Rate per Unit (Editable)
-            </label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs font-medium text-dim">
+                3. Rate (Editable)
+              </label>
+              {calculatedPrice > 0 && (
+                <span className="text-[10px] font-mono text-emerald-300">
+                  ={formatPKR(calculatedPrice)}
+                </span>
+              )}
+            </div>
             <input
               ref={rateInputRef}
               type="number"
@@ -421,115 +609,119 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
               value={unitPriceInput}
               onChange={(e) => setUnitPriceInput(e.target.value)}
               placeholder={selectedService?.isVariablePrice ? 'Enter rate' : '0'}
-              className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-3.5 py-3 font-mono text-base font-semibold text-gold outline-none transition"
+              className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-3.5 py-2.5 font-mono text-base font-semibold text-gold outline-none transition"
             />
-          </div>
-
-          {/* Calculated Price */}
-          <div>
-            <label className="block text-xs font-medium text-dim mb-1.5">
-              Calculated Total
-            </label>
-            <div className="w-full rounded-xl px-3.5 py-3 bg-[#040d1a]/80 border border-white/10 font-mono text-base font-bold text-cream flex items-center justify-between">
-              <span>{formatPKR(calculatedPrice)}</span>
-              {selectedService && !selectedService.isVariablePrice && (
-                <span className="text-[10px] uppercase tracking-wider text-emerald-400">
-                  Auto
-                </span>
-              )}
-            </div>
+            <p className="text-[10px] text-dim mt-1.5 truncate">
+              Per unit rate (editable)
+            </p>
           </div>
         </div>
 
-        {/* Row: Optional Discounted Price + Payment Mode */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-medium text-dim">
-                4. Discounted Price (Optional)
-              </label>
-              {discountAmount > 0 && (
-                <span className="text-[11px] font-mono text-gold">
-                  Discount: {formatPKR(discountAmount)}
-                </span>
-              )}
-            </div>
-            <input
-              type="number"
-              min={0}
-              inputMode="numeric"
-              value={discountedPriceInput}
-              onChange={(e) => setDiscountedPriceInput(e.target.value)}
-              placeholder={
-                calculatedPrice > 0
-                  ? `Optional (Default ${formatPKR(calculatedPrice)})`
-                  : 'Optional final price'
-              }
-              className={`w-full bg-[#040d1a] border rounded-xl px-3.5 py-3 font-mono text-base text-cream placeholder:text-dim/50 outline-none transition ${
-                isDiscountHigherThanTotal
-                  ? 'border-red-500/60 focus:border-red-400'
-                  : 'border-white/15 focus:border-gold'
+        {/* Compact Payment Toggle + Collapsible Discount/Note */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 gap-1.5 flex-1 min-w-[190px]">
+            <button
+              type="button"
+              onClick={() => setPaymentMode('cash')}
+              className={`py-2.5 px-3 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition ${
+                paymentMode === 'cash'
+                  ? 'bg-emerald-500/15 border-emerald-500/60 text-emerald-300'
+                  : 'bg-[#040d1a] border-white/10 text-dim hover:text-cream'
               }`}
-            />
-            {isDiscountHigherThanTotal && (
-              <p className="text-[11px] text-red-300 mt-1">
-                Discounted price calculated amount se kam honi chahiye. Zyada ke liye upar Rate edit karein.
-              </p>
-            )}
+            >
+              <Banknote className="w-4 h-4" /> Cash
+            </button>
+            <button
+              type="button"
+              onClick={() => setPaymentMode('online')}
+              className={`py-2.5 px-3 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 transition ${
+                paymentMode === 'online'
+                  ? 'bg-sky-500/15 border-sky-500/60 text-sky-300'
+                  : 'bg-[#040d1a] border-white/10 text-dim hover:text-cream'
+              }`}
+            >
+              <CreditCard className="w-4 h-4" /> Online
+            </button>
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-dim mb-1.5">
-              5. Payment Mode
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setPaymentMode('cash')}
-                className={`py-3 px-3 rounded-xl border text-sm font-semibold flex items-center justify-center gap-2 transition ${
-                  paymentMode === 'cash'
-                    ? 'bg-emerald-500/15 border-emerald-500/60 text-emerald-300'
-                    : 'bg-[#040d1a] border-white/10 text-dim hover:text-cream'
+          <button
+            type="button"
+            onClick={() => setExtrasOpen((o) => !o)}
+            className={`py-2.5 px-3 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${
+              extrasOpen || discountAmount > 0 || note.trim()
+                ? 'bg-gold/15 border-gold/40 text-gold2'
+                : 'bg-[#040d1a] border-white/10 text-dim hover:text-cream'
+            }`}
+          >
+            <span>+ Discount / Note</span>
+            {extrasOpen ? (
+              <ChevronUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </button>
+        </div>
+
+        {/* Collapsible Discount & Note */}
+        {extrasOpen && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-xs font-medium text-dim">
+                  Discounted Price (Optional)
+                </label>
+                {discountAmount > 0 && (
+                  <span className="text-[11px] font-mono text-gold">
+                    -{formatPKR(discountAmount)}
+                  </span>
+                )}
+              </div>
+              <input
+                type="number"
+                min={0}
+                inputMode="numeric"
+                value={discountedPriceInput}
+                onChange={(e) => setDiscountedPriceInput(e.target.value)}
+                placeholder={
+                  calculatedPrice > 0
+                    ? `Default ${formatPKR(calculatedPrice)}`
+                    : 'Final discounted price'
+                }
+                className={`w-full bg-[#040d1a] border rounded-xl px-3.5 py-2.5 font-mono text-base text-cream placeholder:text-dim/50 outline-none transition ${
+                  isDiscountHigherThanTotal
+                    ? 'border-red-500/60 focus:border-red-400'
+                    : 'border-white/15 focus:border-gold'
                 }`}
-              >
-                <Banknote className="w-4 h-4" /> Cash
-              </button>
-              <button
-                type="button"
-                onClick={() => setPaymentMode('online')}
-                className={`py-3 px-3 rounded-xl border text-sm font-semibold flex items-center justify-center gap-2 transition ${
-                  paymentMode === 'online'
-                    ? 'bg-sky-500/15 border-sky-500/60 text-sky-300'
-                    : 'bg-[#040d1a] border-white/10 text-dim hover:text-cream'
-                }`}
-              >
-                <CreditCard className="w-4 h-4" /> Online
-              </button>
+              />
+              {isDiscountHigherThanTotal && (
+                <p className="text-[11px] text-red-300 mt-1">
+                  Calculated amount se kam honi chahiye.
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-dim mb-1">
+                Note (Optional)
+              </label>
+              <input
+                type="text"
+                maxLength={140}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Customer name, size, reference..."
+                className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-cream placeholder:text-dim/50 outline-none transition"
+              />
             </div>
           </div>
-        </div>
-
-        {/* Optional Note */}
-        <div>
-          <label className="block text-xs font-medium text-dim mb-1.5">
-            6. Note (Optional)
-          </label>
-          <input
-            type="text"
-            maxLength={140}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Customer name, size, reference..."
-            className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-3.5 py-3 text-base sm:text-sm text-cream placeholder:text-dim/50 outline-none transition"
-          />
-        </div>
+        )}
 
         {/* Final Payable Bar & Direct Save */}
-        <div className="pt-2 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 border-t border-white/10">
-          <div className="flex items-center justify-between sm:block">
-            <span className="text-xs text-dim">Final Payable Amount</span>
+        <div className="pt-2.5 flex items-center justify-between gap-3 border-t border-white/10">
+          <div>
+            <span className="text-[11px] text-dim block">Final Amount</span>
             <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-mono font-bold text-gold">
+              <span className="text-xl sm:text-2xl font-mono font-bold text-gold">
                 {formatPKR(finalPrice)}
               </span>
               {discountAmount > 0 && (
@@ -543,10 +735,10 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
           <button
             type="submit"
             disabled={submitting}
-            className="py-3.5 px-6 rounded-xl bg-gold hover:bg-gold2 disabled:opacity-60 text-navy font-bold text-sm shadow-glow transition flex items-center justify-center gap-2"
+            className="py-3 px-5 sm:px-7 rounded-xl bg-gold hover:bg-gold2 active:scale-[0.98] disabled:opacity-60 text-navy font-bold text-sm shadow-glow transition flex items-center justify-center gap-2"
           >
             <CheckCircle2 className="w-4 h-4" />
-            {submitting ? 'Saving...' : 'Save Sale'}
+            <span>{submitting ? 'Saving...' : 'Save Sale'}</span>
           </button>
         </div>
       </form>
