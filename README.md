@@ -1,33 +1,127 @@
-# ND-Sales — Naeem Documentation Sales Tracker (PWA)
+<div align="center">
+  <img src="public/logo.webp" alt="Naeem Documentation Logo" width="110" />
+  <h1>ND-Sales</h1>
+  <p>
+    <strong>Mobile-First Sales Tracking & Live Analytics PWA for Naeem Documentation</strong>
+  </p>
+  <p>
+    <a href="https://nd-sales-kappa.vercel.app"><strong>Live App</strong></a> ·
+    <a href="https://naeemdocumentation.com"><strong>Naeem Documentation</strong></a> ·
+    <a href="./FIREBASE_SETUP.md"><strong>Setup & Deploy Guide</strong></a>
+  </p>
+</div>
 
-Mobile-installable Progressive Web Application (PWA) for live multi-device counter sales tracking, device accountability, and visual sales analytics for **Naeem Documentation**.
+---
 
-## Features
+## Overview
 
-- **Installable PWA:** Install directly on Android, iOS, and Windows/Mac desktop browsers (`standalone` mode) with offline entry queueing.
-- **One-Time Device Login & Tracking:** Username + password login persists on each device (`browserLocalPersistence`). Every new device registers a human-readable name (e.g., `Counter PC`, `Reception Mobile`, `Owner Phone`), and every logged sale stamps which device recorded it.
-- **Fast Reception Counter Flow:**
-  - Smart autocomplete across **48 Naeem Documentation services** (matching the verified shop rate list + website services) plus **custom service** free-text entry.
-  - Default quantity `1`, automatic price calculation (`unitPrice × qty`), editable default rates (`Spiral Binding 250+`, `Barcode Standee 1400+`), and optional **Discounted Price** input.
-  - 1-tap `Cash` / `Online` payment mode toggle + optional note.
-  - **Pre-Save Confirmation Modal:** Displays Service, Qty, Rate, Discount, Final Amount, Payment Mode, and Device before saving.
-- **Role-Based Security (`firestore.rules`):**
-  - **Reception:** Can log sales and view/search/filter/sort all sales logs — **cannot edit or delete** entries (blocked in both UI and Firestore Security Rules).
-  - **Admin:** Visual Statistical Dashboard (KPI cards + Recharts charts for Revenue Trend, Category Share, Top Services, Peak Hours, and Device-Wise Sales), Edit/Delete sales entries, CSV export, Connected Devices manager (rename or revoke access live), Services & Rate List editor, and Staff account manager.
+**ND-Sales** is a mobile-first **Progressive Web App (PWA)** built for **Naeem Documentation** to digitize counter sales tracking across mobile phones, tablets, and desktop PCs. It pairs a fast counter entry workflow with real-time **Cloud Firestore** synchronization, **device-level accountability**, **database-enforced anti-tampering rules**, and a **visual Admin analytics dashboard** styled in Naeem Documentation's Navy (`#05101f`) and Gold (`#f7a928`) palette.
+
+---
+
+## Key Features
+
+### 1. Mobile-First Installable PWA & Offline Support
+- Installs cleanly on **Android (Chrome)**, **iOS (Safari Add to Home Screen)**, and **Desktop (Chrome / Edge)** in standalone mode.
+- Uses **Firestore persistent multi-tab local cache** (`persistentLocalCache`) and Workbox service worker precaching so entries continue queuing if shop Wi-Fi drops and sync automatically once back online.
+- Thumb-friendly fixed bottom navigation on mobile viewports and `16px+` inputs to prevent mobile browser auto-zoom.
+
+### 2. One-Time Device Login & Device Tracking
+- **Username + Password Login:** Staff sign in with simple usernames (e.g., `admin`, `reception1`), mapped internally for Firebase Auth.
+- **Persistent Sessions:** Uses `browserLocalPersistence` so each device stays signed in across reloads and restarts until explicit sign-out or Admin revocation.
+- **Device Tagging:** On first sign-in on any new browser or phone, the device registers a human-readable name (e.g., `Counter PC`, `Reception Mobile`, `Owner Phone`) alongside detected OS/browser metadata.
+- Every logged sale automatically records `deviceId`, `deviceName`, and `username`.
+
+### 3. Fast Reception Counter Flow
+- **Smart Service Autocomplete + Custom Entry:** Pre-seeded with **48 Naeem Documentation services across 7 categories** (Photocopy, Color & Inkjet, Plotter, Legal/Stamp Papers, Identity & CV, Finishing & Binding, Framing & Custom Items), plus 1-tap quick chips for high-frequency services and full custom free-text support.
+- **Automatic Pricing & Optional Discounts:** Unit rates calculate automatically (`unitPrice × qty`, default `qty = 1`), with editable default rates for variable jobs (`Spiral Binding 250+`, `Barcode Standee 1400+`) and an optional **Discounted Price** field that tracks exact concession amounts.
+- **Payment Mode & Notes:** 1-tap `Cash` (default) / `Online` toggle and optional note field.
+- **Mandatory Pre-Save Verification Modal:** Summarizes service, quantity, rate, discount, final payable amount, payment mode, and logging device so receptionists verify before saving.
+
+### 4. Tamper-Proof Role Security (`firestore.rules`)
+- **Reception Role:** Can log sales and view, search, filter, and sort all sales logs — **editing and deleting are blocked in both the UI and Firestore Security Rules**.
+- **Admin Role:** Full visual analytics, entry editing (with `updatedAt` / `updatedBy` audit markers), entry deletion, CSV export, device control, rate catalog management, and staff account provisioning.
+- **Real-Time Device Revocation:** Revoking a device in the Admin panel immediately signs that device out via live Firestore snapshot listeners.
+
+### 5. Visual Admin Analytics & Management
+- **KPI Overview:** Total Revenue, Cash vs. Online split, Total Orders, Average Sale Value, Total Discounts Given, and Active Devices.
+- **Interactive Charts (Recharts):**
+  - **Hourly / Daily Revenue Trend** (Cash vs. Online area chart)
+  - **Category Revenue Share** (Donut chart + breakdown legend)
+  - **Top Earning Services** (Horizontal bar chart)
+  - **Peak Counter Hours** (Hourly order volume bar chart)
+  - **Device-Wise Sales Activity** (Entries, revenue, and last-seen status per device)
+- **Live Management Tabs:** Edit/delete logs + CSV export, rename/revoke connected devices, add/update service rates, and create new staff logins on the Firebase Spark free tier using a secondary Firebase Auth instance.
+
+---
 
 ## Tech Stack
 
-- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS, Recharts, Lucide Icons, `vite-plugin-pwa`
-- **Backend (Spark Free Tier):** Firebase Authentication + Cloud Firestore (with persistent multi-tab offline cache)
-- **Hosting:** Vercel (`vercel.json` included)
+| Layer | Technology |
+| --- | --- |
+| **Frontend** | React 18, TypeScript, Vite |
+| **Styling & Icons** | Tailwind CSS, Lucide React |
+| **Charts** | Recharts |
+| **PWA** | `vite-plugin-pwa` (Workbox SW + Web App Manifest) |
+| **Backend & Auth** | Firebase Authentication + Cloud Firestore (Spark Free Tier) |
+| **Hosting & CI/CD** | Vercel (auto-deployed from GitHub `main`) |
+
+---
+
+## Project Structure
+
+```text
+ND-Sales/
+├── public/                        # Brand logos, favicon, and PWA PNG icons
+├── src/
+│   ├── components/
+│   │   ├── admin/                 # AdminWorkspace, Analytics, Devices, Services, Staff
+│   │   ├── auth/                  # LoginScreen, DeviceSetupModal, FirebaseSetupGuide
+│   │   ├── common/                # Navbar (sync + PWA install), Toast
+│   │   ├── reception/             # ReceptionWorkspace
+│   │   └── sales/                 # QuickSaleForm, SaleConfirmModal, SalesLogsView, Edit/Delete modals
+│   ├── context/AuthContext.tsx    # Auth persistence, bootstrap flow, device listener
+│   ├── data/defaultServices.ts    # 48 pre-seeded services across 7 categories
+│   ├── lib/                       # firebase.ts, device.ts, format.ts, salesService.ts
+│   └── types/index.ts             # Shared TypeScript interfaces
+├── firebase.json                  # Firestore & Auth CLI configuration
+├── firestore.rules                # Role-based Firestore security rules
+├── vercel.json                    # SPA rewrites and PWA cache headers
+├── vite.config.ts                 # Vite + code splitting + VitePWA config
+└── FIREBASE_SETUP.md              # Step-by-step Firebase & Vercel setup guide
+```
+
+---
+
+## Firestore Data Model
+
+- `meta/bootstrap` — One-time initialization lock ensuring only the initial setup can register the first Admin.
+- `users/{uid}` — Staff profiles (`username`, `displayName`, `role`, `active`, `createdAt`).
+- `devices/{deviceId}` — Registered counters/phones (`name`, `userId`, `username`, `role`, `platform`, `browser`, `deviceType`, `status`, `lastActiveAt`).
+- `services/{serviceId}` — Service catalog and unit pricing (`name`, `category`, `unitPrice`, `isVariablePrice`, `isEditableDefault`, `aliases`, `active`).
+- `sales/{saleId}` — Sales records (`serviceName`, `category`, `isCustom`, `qty`, `unitPrice`, `calculatedPrice`, `finalPrice`, `discountAmount`, `paymentMode`, `note`, `deviceId`, `deviceName`, `userId`, `username`, `createdAt`, `updatedAt`, `updatedBy`).
+
+---
 
 ## Local Development
 
 ```bash
+# 1. Clone the repository
+git clone https://github.com/abdulhayykhan/ND-Sales.git
+cd ND-Sales
+
+# 2. Install dependencies
 npm install
+
+# 3. Configure environment variables
 cp .env.example .env
-# Fill in VITE_FIREBASE_* keys from Firebase Console
+# Fill in your VITE_FIREBASE_* keys from Firebase Console
+
+# 4. Run development server
 npm run dev
+
+# 5. Build for production
+npm run build
 ```
 
-See [FIREBASE_SETUP.md](./FIREBASE_SETUP.md) for the complete 5-minute Firebase Spark + Vercel deployment walkthrough.
+For full Firebase Spark setup and Vercel deployment instructions, see **[FIREBASE_SETUP.md](./FIREBASE_SETUP.md)**.
