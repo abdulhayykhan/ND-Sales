@@ -1,15 +1,17 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Banknote,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   CreditCard,
+  Mic,
   Minus,
   Plus,
   Repeat,
   Search,
   Sparkles,
+  Square,
   Tag,
   X,
   Zap,
@@ -17,6 +19,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { formatPKR } from '../../lib/format';
 import { createSaleEntry } from '../../lib/salesService';
+import { parseVoiceSaleCommand } from '../../lib/voiceParser';
 import { PaymentMode, SaleDraft, SaleEntry, ServiceItem } from '../../types';
 
 interface QuickSaleFormProps {
@@ -24,6 +27,51 @@ interface QuickSaleFormProps {
   recentSales?: SaleEntry[];
   onSaved: (message: string) => void;
   onError: (message: string) => void;
+}
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  length: number;
+  [index: number]: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike extends Event {
+  resultIndex: number;
+  results: {
+    length: number;
+    [index: number]: SpeechRecognitionResultLike;
+  };
+}
+
+interface SpeechRecognitionErrorEventLike extends Event {
+  error: string;
+}
+
+interface SpeechRecognitionLike extends EventTarget {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as Window & {
+    SpeechRecognition?: SpeechRecognitionConstructor;
+    webkitSpeechRecognition?: SpeechRecognitionConstructor;
+  };
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
 
 const QUICK_POPULAR_IDS = [
@@ -60,6 +108,16 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
   });
   const [extrasOpen, setExtrasOpen] = useState(false);
   const [lastLoggedDraft, setLastLoggedDraft] = useState<SaleDraft | null>(null);
+
+  // Voice entry state
+  const speechSupported = useMemo(() => Boolean(getSpeechRecognitionCtor()), []);
+  const [isListening, setIsListening] = useState(false);
+  const [liveTranscript, setLiveTranscript] = useState('');
+  const [voiceFilledFrom, setVoiceFilledFrom] = useState<string | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const finalTranscriptRef = useRef('');
+  const interimTranscriptRef = useRef('');
+  const voiceHandledRef = useRef(false);
 
   const activeServices = useMemo(
     () => services.filter((s) => s.active),
@@ -140,6 +198,12 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
     return () => window.removeEventListener('keydown', onGlobalKey);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.abort();
+    };
+  }, []);
+
   const toggleExpressMode = () => {
     setExpressMode((prev) => {
       const next = !prev;
@@ -150,6 +214,156 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
       }
       return next;
     });
+  };
+
+  const applyParsedVoice = useCallback(
+    (transcript: string) => {
+      const clean = transcript.trim();
+      if (!clean) {
+        onError('Koi aawaz detect nahi hui, dobara try karein.');
+        return;
+      }
+
+      const parsed = parseVoiceSaleCommand(clean, activeServices);
+      setServiceInput(parsed.serviceName);
+      setSelectedService(parsed.matchedService);
+      setDropdownOpen(false);
+      setQty(parsed.qty);
+
+      if (parsed.unitPrice !== null && parsed.unitPrice > 0) {
+        setUnitPriceInput(String(parsed.unitPrice));
+      } else {
+        setUnitPriceInput('');
+      }
+
+      if (parsed.discountedPrice !== null && parsed.discountedPrice >= 0) {
+        setDiscountedPriceInput(String(parsed.discountedPrice));
+        setExtrasOpen(true);
+      } else {
+        setDiscountedPriceInput('');
+      }
+
+      if (parsed.paymentMode) {
+        setPaymentMode(parsed.paymentMode);
+      }
+
+      setVoiceFilledFrom(clean);
+
+      if (parsed.unitPrice === null || parsed.unitPrice <= 0) {
+        setTimeout(() => rateInputRef.current?.focus(), 60);
+      }
+
+      const previewTotal =
+        parsed.discountedPrice !== null
+          ? parsed.discountedPrice
+          : (parsed.unitPrice || 0) * parsed.qty;
+      onSaved(
+        `🎤 Filled: ${parsed.serviceName} ×${parsed.qty}${
+          previewTotal > 0 ? ` — ${formatPKR(previewTotal)}` : ''
+        }`
+      );
+    },
+    [activeServices, onError, onSaved]
+  );
+
+  const startVoiceEntry = () => {
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      onError('Is browser mein Voice recognition support nahi hai. Chrome ya Safari use karein.');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      onError('Voice recognition ke liye internet connection zaroori hai.');
+      return;
+    }
+
+    recognitionRef.current?.abort();
+    finalTranscriptRef.current = '';
+    interimTranscriptRef.current = '';
+    voiceHandledRef.current = false;
+    setLiveTranscript('');
+    setVoiceFilledFrom(null);
+
+    const rec = new Ctor();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = 'en-PK';
+
+    rec.onresult = (event) => {
+      let finals = '';
+      let interims = '';
+      for (let i = 0; i < event.results.length; i++) {
+        const res = event.results[i];
+        const txt = res[0]?.transcript || '';
+        if (res.isFinal) {
+          finals += `${txt} `;
+        } else {
+          interims += `${txt} `;
+        }
+      }
+      finalTranscriptRef.current = finals.trim();
+      interimTranscriptRef.current = interims.trim();
+      setLiveTranscript(`${finals} ${interims}`.replace(/\s+/g, ' ').trim());
+    };
+
+    rec.onerror = (event) => {
+      if (event.error === 'aborted' || voiceHandledRef.current) return;
+      voiceHandledRef.current = true;
+      setIsListening(false);
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        onError('Microphone permission allow karein.');
+      } else if (event.error === 'network') {
+        onError('Voice ke liye internet connection check karein.');
+      } else if (event.error === 'no-speech') {
+        onError('Koi aawaz nahi sunai di, dobara try karein.');
+      } else {
+        onError(`Voice error: ${event.error}`);
+      }
+    };
+
+    rec.onend = () => {
+      setIsListening(false);
+      if (!voiceHandledRef.current) {
+        const combined = `${finalTranscriptRef.current} ${interimTranscriptRef.current}`.trim();
+        voiceHandledRef.current = true;
+        if (combined) {
+          applyParsedVoice(combined);
+        }
+      }
+    };
+
+    recognitionRef.current = rec;
+    try {
+      rec.start();
+      setIsListening(true);
+    } catch {
+      onError('Mic start nahi ho saka, dobara tap karein.');
+      setIsListening(false);
+    }
+  };
+
+  const finishVoiceEntry = () => {
+    if (voiceHandledRef.current) return;
+    voiceHandledRef.current = true;
+    const combined = `${finalTranscriptRef.current} ${interimTranscriptRef.current}`.trim();
+    setIsListening(false);
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // Ignore stop error if already stopped
+    }
+    applyParsedVoice(combined);
+  };
+
+  const cancelVoiceEntry = () => {
+    voiceHandledRef.current = true;
+    setIsListening(false);
+    setLiveTranscript('');
+    try {
+      recognitionRef.current?.abort();
+    } catch {
+      // Ignore abort error
+    }
   };
 
   const suggestions = useMemo(() => {
@@ -177,6 +391,20 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
 
     return scored.slice(0, 10).map((x) => x.srv);
   }, [activeServices, serviceInput]);
+
+  const resetForm = () => {
+    setServiceInput('');
+    setSelectedService(null);
+    setQty(1);
+    setUnitPriceInput('');
+    setDiscountedPriceInput('');
+    setPaymentMode('cash');
+    setNote('');
+    setVoiceFilledFrom(null);
+    setExtrasOpen(false);
+    setDropdownOpen(false);
+    setTimeout(() => serviceInputRef.current?.focus(), 50);
+  };
 
   const submitDraft = async (draft: SaleDraft, prefix = 'Saved') => {
     if (submitting || !user || !device) return;
@@ -208,6 +436,7 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
     setServiceInput(srv.name);
     setDropdownOpen(false);
     setHighlightIndex(0);
+    setVoiceFilledFrom(null);
     if (srv.isVariablePrice) {
       setUnitPriceInput('');
       setTimeout(() => rateInputRef.current?.focus(), 60);
@@ -247,6 +476,7 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
     setServiceInput(val);
     setDropdownOpen(true);
     setHighlightIndex(0);
+    setVoiceFilledFrom(null);
     if (selectedService && val.trim() !== selectedService.name) {
       setSelectedService(null);
       setUnitPriceInput('');
@@ -287,19 +517,6 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
 
   const finalPrice = hasDiscountInput ? Math.round(parsedDiscounted) : calculatedPrice;
   const discountAmount = Math.max(0, calculatedPrice - finalPrice);
-
-  const resetForm = () => {
-    setServiceInput('');
-    setSelectedService(null);
-    setQty(1);
-    setUnitPriceInput('');
-    setDiscountedPriceInput('');
-    setPaymentMode('cash');
-    setNote('');
-    setExtrasOpen(false);
-    setDropdownOpen(false);
-    setTimeout(() => serviceInputRef.current?.focus(), 50);
-  };
 
   const handleDirectSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -349,20 +566,31 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
   };
 
   return (
-    <div className="glass-card rounded-2xl p-3.5 sm:p-6 shadow-card space-y-3.5 sm:space-y-4">
-      {/* Header + Express Mode Toggle */}
+    <div className="glass-card rounded-2xl p-3.5 sm:p-6 shadow-card space-y-3 sm:space-y-4">
+      {/* Header + Voice Button + Express Mode Toggle */}
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-base sm:text-lg font-bold text-cream flex items-center gap-1.5">
             <Sparkles className="w-4 h-4 sm:w-5 sm:h-5 text-gold shrink-0" />
-            <span>Quick Sale Entry</span>
+            <span className="truncate">Quick Sale Entry</span>
           </h2>
           <p className="text-[11px] text-dim hidden sm:block">
-            Service select karein ya custom likhein · <span className="font-mono text-cream/80">Enter</span> to save · <span className="font-mono text-cream/80">/</span> to search
+            Voice ya typing se entry karein · <span className="font-mono text-cream/80">Enter</span> to save · <span className="font-mono text-cream/80">/</span> to search
           </p>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {speechSupported && !isListening && (
+            <button
+              type="button"
+              onClick={startVoiceEntry}
+              className="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 text-xs font-bold flex items-center gap-1.5 transition active:scale-95"
+            >
+              <Mic className="w-3.5 h-3.5 text-sky-300" />
+              <span>Voice</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={toggleExpressMode}
@@ -374,13 +602,14 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
             }`}
           >
             <Zap className={`w-3.5 h-3.5 ${expressMode ? 'text-gold fill-gold' : ''}`} />
-            <span>1-Tap {expressMode ? 'ON' : 'OFF'}</span>
+            <span>1-Tap</span>
           </button>
 
           {serviceInput && (
             <button
               type="button"
               onClick={resetForm}
+              aria-label="Clear form"
               className="text-xs text-dim hover:text-cream flex items-center gap-1 px-2 py-1.5 rounded-xl bg-white/5 border border-white/10"
             >
               <X className="w-3.5 h-3.5" />
@@ -389,13 +618,72 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
         </div>
       </div>
 
+      {/* Live Voice Listening Panel */}
+      {isListening && (
+        <div className="rounded-xl bg-sky-950/50 border border-sky-400/40 p-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-ping" />
+              <span className="text-xs font-bold text-sky-200">
+                Listening... Bolein
+              </span>
+            </div>
+            <span className="text-[10px] text-dim hidden sm:inline">
+              e.g. &quot;color print quantity 5 discounted price 200&quot;
+            </span>
+          </div>
+
+          <div className="rounded-lg bg-[#040d1a]/90 border border-white/10 px-3 py-2 min-h-[38px] text-sm text-cream font-medium">
+            {liveTranscript || (
+              <span className="text-dim/70 text-xs">
+                Bolna shuru karein (maslan: &quot;color print quantity 5 discounted price 200&quot;)...
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={cancelVoiceEntry}
+              className="px-3 py-2 rounded-xl border border-white/15 bg-white/5 text-xs font-semibold text-dim hover:text-cream"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={finishVoiceEntry}
+              className="px-4 py-2 rounded-xl bg-gold hover:bg-gold2 text-navy text-xs font-bold shadow-glow flex items-center gap-1.5"
+            >
+              <Square className="w-3.5 h-3.5 fill-navy" />
+              <span>Done &amp; Fill</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Voice Filled Transcript Pill */}
+      {voiceFilledFrom && !isListening && (
+        <div className="rounded-lg bg-sky-500/10 border border-sky-500/25 px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] text-sky-200">
+          <span className="truncate">
+            <strong className="text-sky-300">🎤 Heard:</strong> &quot;{voiceFilledFrom}&quot;
+          </span>
+          <button
+            type="button"
+            onClick={() => setVoiceFilledFrom(null)}
+            className="text-sky-300/70 hover:text-sky-100 shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* 1-Tap Repeat Last Entry */}
-      {repeatCandidate && !serviceInput && (
+      {repeatCandidate && !serviceInput && !isListening && (
         <button
           type="button"
           disabled={submitting}
           onClick={handleRepeatLast}
-          className="w-full rounded-xl bg-gold/10 hover:bg-gold/20 active:scale-[0.99] disabled:opacity-60 border border-gold/30 px-3 py-2 flex items-center justify-between gap-2 text-left transition"
+          className="w-full rounded-xl bg-gold/10 hover:bg-gold/20 active:scale-[0.99] disabled:opacity-60 border border-gold/30 px-3 py-1.5 flex items-center justify-between gap-2 text-left transition"
         >
           <div className="flex items-center gap-2 min-w-0">
             <Repeat className="w-3.5 h-3.5 text-gold shrink-0" />
@@ -405,47 +693,43 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
             </span>
           </div>
           <span className="text-xs font-mono font-bold text-gold shrink-0">
-            {formatPKR(repeatCandidate.finalPrice)} ({repeatCandidate.paymentMode})
+            {formatPKR(repeatCandidate.finalPrice)}
           </span>
         </button>
       )}
 
-      {/* 1-Tap Popular / Top Used Services */}
-      {popularServices.length > 0 && !selectedService && !serviceInput && (
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <p className="text-[11px] uppercase tracking-wider text-dim font-medium">
-              {expressMode ? '⚡ Tap to Save Instantly (Qty 1)' : 'Frequent Services (1-Tap)'}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {popularServices.map((srv) => (
-              <button
-                key={srv.id}
-                type="button"
-                disabled={submitting}
-                onClick={() => handlePopularTap(srv)}
-                className={`min-h-[36px] text-xs px-2.5 py-1.5 rounded-xl active:scale-95 border transition flex items-center gap-1.5 ${
-                  expressMode && !srv.isVariablePrice && srv.unitPrice > 0
-                    ? 'bg-gold/10 hover:bg-gold/20 border-gold/35 text-cream'
-                    : 'bg-[#040d1a] hover:bg-gold/15 border-white/10 hover:border-gold/40 text-cream/90'
-                }`}
-              >
-                {expressMode && !srv.isVariablePrice && srv.unitPrice > 0 && (
-                  <Zap className="w-3 h-3 text-gold shrink-0" />
-                )}
-                <span>{srv.name}</span>
-                <span className="text-[11px] font-mono text-gold">
-                  {srv.isVariablePrice ? 'Manual' : `${srv.unitPrice}${srv.isEditableDefault ? '+' : ''}`}
-                </span>
-              </button>
-            ))}
-          </div>
+      {/* Compact Single-Row Horizontal Scroll Frequent Services (saves vertical space) */}
+      {popularServices.length > 0 && !selectedService && !serviceInput && !isListening && (
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <span className="text-[10px] uppercase tracking-wider text-dim font-semibold shrink-0 pr-0.5">
+            {expressMode ? '⚡' : 'Quick:'}
+          </span>
+          {popularServices.map((srv) => (
+            <button
+              key={srv.id}
+              type="button"
+              disabled={submitting}
+              onClick={() => handlePopularTap(srv)}
+              className={`shrink-0 h-8 text-xs px-2.5 rounded-lg active:scale-95 border transition flex items-center gap-1.5 ${
+                expressMode && !srv.isVariablePrice && srv.unitPrice > 0
+                  ? 'bg-gold/10 hover:bg-gold/20 border-gold/35 text-cream'
+                  : 'bg-[#040d1a] hover:bg-gold/15 border-white/10 hover:border-gold/40 text-cream/90'
+              }`}
+            >
+              {expressMode && !srv.isVariablePrice && srv.unitPrice > 0 && (
+                <Zap className="w-3 h-3 text-gold shrink-0" />
+              )}
+              <span className="whitespace-nowrap">{srv.name}</span>
+              <span className="text-[11px] font-mono text-gold">
+                {srv.isVariablePrice ? 'Manual' : `${srv.unitPrice}${srv.isEditableDefault ? '+' : ''}`}
+              </span>
+            </button>
+          ))}
         </div>
       )}
 
       <form onSubmit={handleDirectSave} className="space-y-3">
-        {/* Service Search / Custom Input */}
+        {/* Service Search / Custom Input + Inline Mic Trigger */}
         <div className="relative">
           <div className="flex items-center justify-between mb-1">
             <label className="text-xs font-medium text-dim">
@@ -474,25 +758,42 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
               onBlur={() => setTimeout(() => setDropdownOpen(false), 180)}
               onChange={(e) => handleServiceTextChange(e.target.value)}
               onKeyDown={handleServiceKeyDown}
-              placeholder="Type: photocopy, pvc, affidavit, spiral, ya custom..."
-              className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl pl-10 pr-10 py-3 text-base text-cream placeholder:text-dim/50 outline-none transition"
+              placeholder="Type: photocopy, pvc, affidavit, ya mic tap karein..."
+              className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl pl-10 pr-20 py-3 text-base text-cream placeholder:text-dim/50 outline-none transition"
             />
-            {serviceInput && (
-              <button
-                type="button"
-                onClick={() => {
-                  setServiceInput('');
-                  setSelectedService(null);
-                  setUnitPriceInput('');
-                  setDiscountedPriceInput('');
-                  serviceInputRef.current?.focus();
-                }}
-                aria-label="Clear service input"
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-dim hover:text-cream p-1"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
+            <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+              {serviceInput && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setServiceInput('');
+                    setSelectedService(null);
+                    setUnitPriceInput('');
+                    setDiscountedPriceInput('');
+                    setVoiceFilledFrom(null);
+                    serviceInputRef.current?.focus();
+                  }}
+                  aria-label="Clear service input"
+                  className="text-dim hover:text-cream p-1"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+              {speechSupported && (
+                <button
+                  type="button"
+                  onClick={isListening ? finishVoiceEntry : startVoiceEntry}
+                  aria-label={isListening ? 'Stop and fill voice' : 'Start voice entry'}
+                  className={`p-1.5 rounded-lg transition ${
+                    isListening
+                      ? 'bg-red-500/25 text-red-300 animate-pulse'
+                      : 'text-sky-300 hover:bg-sky-500/15'
+                  }`}
+                >
+                  <Mic className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Autocomplete Dropdown */}
@@ -531,7 +832,7 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
               ) : (
                 <div className="px-4 py-3 text-xs text-sky-300">
                   No preset match —{' '}
-                  <strong className="text-cream">"{serviceInput.trim()}"</strong> custom kaam ke taur par save hoga.
+                  <strong className="text-cream">&quot;{serviceInput.trim()}&quot;</strong> custom kaam ke taur par save hoga.
                 </div>
               )}
             </div>
