@@ -1,0 +1,44 @@
+# ND-Sales — Firebase Spark (Free Tier) & Vercel Setup Guide
+
+Follow these steps once to connect your live database and deploy **ND-Sales** on Vercel.
+
+---
+
+## 1. Create a Free Firebase Project
+1. Go to [Firebase Console](https://console.firebase.google.com/) and click **Create a project** (name it `nd-sales`).
+2. Keep it on the **Spark (Free)** plan — no credit card required.
+
+## 2. Enable Username/Password Sign-In
+1. In the left sidebar, open **Build → Authentication → Get started**.
+2. Open **Sign-in method** → click **Email/Password** → toggle **Enable** → **Save**.
+   *(The app handles username-to-email conversion automatically behind the scenes so staff only type a simple username like `admin` or `reception1`.)*
+
+## 3. Create Cloud Firestore & Security Rules
+1. Open **Build → Firestore Database → Create database**.
+2. Choose a nearby region (e.g., `asia-south1` / Mumbai or `asia-southeast1` / Singapore) and start in **Production mode**.
+3. Open the **Rules** tab, paste the entire contents of `firestore.rules` from this repository, and click **Publish**.
+
+## 4. Copy Firebase Web Config
+1. Open **Project Settings (gear icon) → General → Your apps → Web (`</>`)**.
+2. Register the app as `ND-Sales` and copy the 6 config values:
+   - `VITE_FIREBASE_API_KEY`
+   - `VITE_FIREBASE_AUTH_DOMAIN`
+   - `VITE_FIREBASE_PROJECT_ID`
+   - `VITE_FIREBASE_STORAGE_BUCKET`
+   - `VITE_FIREBASE_MESSAGING_SENDER_ID`
+   - `VITE_FIREBASE_APP_ID`
+3. For local testing, create a `.env` file (copied from `.env.example`) and paste these 6 keys.
+
+## 5. Deploy to Vercel
+1. Push this repo to `https://github.com/abdulhayykhan/ND-Sales`.
+2. In [Vercel Dashboard](https://vercel.com/new), import `abdulhayykhan/ND-Sales`.
+3. Under **Environment Variables**, add the 6 `VITE_FIREBASE_*` keys above.
+4. Click **Deploy** — Vercel detects Vite automatically via `vercel.json`.
+
+## 6. First-Time Owner & Reception Setup (Inside the App)
+1. Open your deployed Vercel URL (or `http://localhost:5173`).
+2. You will automatically see the **Owner Setup** tab (only available once when the database is fresh):
+   - Enter your Owner username (e.g., `admin`), Display Name, Password, and Device Name (e.g., `Owner Phone`).
+   - Click **Create Owner Account & Launch** — this permanently creates your Admin account and pre-loads all **48 Naeem Documentation services & rates**.
+3. Go to the **Staff** tab in the Admin Dashboard to create reception login accounts (e.g., `reception1`).
+4. On the counter PC / reception phone, open the Vercel URL, tap **Install App** (or *Add to Home Screen* on iOS Safari), sign in **once** with `reception1`, and name the device (`Counter PC` / `Reception Mobile`).
