@@ -17,6 +17,7 @@ import {
   Banknote,
   Calendar,
   CreditCard,
+  History,
   Laptop,
   Percent,
   ShoppingBag,
@@ -25,17 +26,19 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { DatePreset, formatDateTime, formatPKR, formatShortDate } from '../../lib/format';
-import { DeviceRecord, SaleEntry } from '../../types';
+import { AuditLogEntry, DeviceRecord, SaleEntry } from '../../types';
 
 interface AdminAnalyticsProps {
   sales: SaleEntry[];
   devices: DeviceRecord[];
+  auditLogs: AuditLogEntry[];
   loading: boolean;
   datePreset: DatePreset;
   customStart: string;
   customEnd: string;
   onDatePresetChange: (preset: DatePreset) => void;
   onCustomDateChange: (start: string, end: string) => void;
+  onOpenActivity: () => void;
 }
 
 const CHART_COLORS = [
@@ -61,12 +64,14 @@ const DATE_PRESETS: { value: DatePreset; label: string }[] = [
 export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({
   sales,
   devices,
+  auditLogs,
   loading,
   datePreset,
   customStart,
   customEnd,
   onDatePresetChange,
   onCustomDateChange,
+  onOpenActivity,
 }) => {
   const kpis = useMemo(() => {
     let totalRevenue = 0;
@@ -308,6 +313,33 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({
           </div>
         )}
       </div>
+
+      {/* Audit Activity Alert Banner */}
+      {auditLogs.length > 0 && (
+        <div className="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 text-xs">
+            <History className="w-4 h-4 text-gold shrink-0" />
+            <span className="text-cream">
+              Is period mein{' '}
+              <strong className="text-gold">
+                {auditLogs.filter((l) => l.action === 'edit').length} edit(s)
+              </strong>{' '}
+              aur{' '}
+              <strong className="text-red-300">
+                {auditLogs.filter((l) => l.action === 'delete').length} delete(s)
+              </strong>{' '}
+              record hue hain.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenActivity}
+            className="text-xs font-bold text-gold hover:underline shrink-0"
+          >
+            View Before/After Details →
+          </button>
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">

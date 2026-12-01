@@ -11,7 +11,6 @@ import {
   Search,
   Tag,
   Trash2,
-  Lock,
 } from 'lucide-react';
 import { SERVICE_CATEGORIES } from '../../data/defaultServices';
 import {
@@ -21,7 +20,7 @@ import {
   formatPKR,
   formatTime,
 } from '../../lib/format';
-import { DeviceRecord, SaleEntry } from '../../types';
+import { AuditActor, DeviceRecord, SaleEntry } from '../../types';
 import { DeleteSaleModal } from './DeleteSaleModal';
 import { EditSaleModal } from './EditSaleModal';
 
@@ -37,7 +36,8 @@ interface SalesLogsViewProps {
   onDatePresetChange: (preset: DatePreset) => void;
   onCustomDateChange: (start: string, end: string) => void;
   canModify: boolean;
-  adminUsername: string;
+  canExport?: boolean;
+  actor: AuditActor;
   onSuccess: (message: string) => void;
   onError: (message: string) => void;
 }
@@ -61,7 +61,8 @@ export const SalesLogsView: React.FC<SalesLogsViewProps> = ({
   onDatePresetChange,
   onCustomDateChange,
   canModify,
-  adminUsername,
+  canExport = false,
+  actor,
   onSuccess,
   onError,
 }) => {
@@ -181,7 +182,7 @@ export const SalesLogsView: React.FC<SalesLogsViewProps> = ({
               <Filter className="w-3.5 h-3.5" /> Filters
             </button>
 
-            {canModify && (
+            {canExport && (
               <button
                 type="button"
                 onClick={handleExport}
@@ -330,16 +331,6 @@ export const SalesLogsView: React.FC<SalesLogsViewProps> = ({
         </div>
       </div>
 
-      {/* Read-only notice for Reception */}
-      {!canModify && (
-        <div className="flex items-center gap-2 text-[11px] text-dim px-1">
-          <Lock className="w-3.5 h-3.5 text-gold/80 shrink-0" />
-          <span>
-            Reception View: Aap saari entries dekh, filter aur sort kar sakte hain. Edit/Delete sirf Admin ke paas available hai.
-          </span>
-        </div>
-      )}
-
       {/* Logs List */}
       {loading ? (
         <div className="glass-card rounded-2xl p-8 text-center text-sm text-dim">
@@ -375,10 +366,10 @@ export const SalesLogsView: React.FC<SalesLogsViewProps> = ({
                     )}
                     {s.updatedAt && (
                       <span
-                        title={`Edited by @${s.updatedBy || 'admin'}`}
+                        title={`Edited by @${s.updatedBy || 'staff'}`}
                         className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/30 text-purple-200"
                       >
-                        Edited
+                        Edited{s.updatedBy ? ` · @${s.updatedBy}` : ''}
                       </span>
                     )}
                   </div>
@@ -468,13 +459,14 @@ export const SalesLogsView: React.FC<SalesLogsViewProps> = ({
         <>
           <EditSaleModal
             sale={editingSale}
-            adminUsername={adminUsername}
+            actor={actor}
             onClose={() => setEditingSale(null)}
             onSuccess={onSuccess}
             onError={onError}
           />
           <DeleteSaleModal
             sale={deletingSale}
+            actor={actor}
             onClose={() => setDeletingSale(null)}
             onSuccess={onSuccess}
             onError={onError}

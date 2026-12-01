@@ -73,8 +73,8 @@ service cloud.firestore {
     }
 
     // Sales entries:
-    // - Active receptionists and admins can read and create valid sales entries
-    // - ONLY Admin can update (edit) or delete entries
+    // - Active receptionists and admins can create, read, edit, and delete entries
+    // - Every edit/delete is simultaneously logged in immutable /auditLogs for Admin review
     match /sales/{saleId} {
       allow read: if isActiveUser();
       allow create: if isActiveUser() &&
@@ -95,7 +95,30 @@ service cloud.firestore {
         request.resource.data.deviceName.size() > 0 &&
         exists(/databases/$(database)/documents/devices/$(request.resource.data.deviceId)) &&
         get(/databases/$(database)/documents/devices/$(request.resource.data.deviceId)).data.status == 'active';
-      allow update, delete: if isAdmin();
+      allow update: if isActiveUser() &&
+        request.resource.data.serviceName is string &&
+        request.resource.data.serviceName.size() > 0 &&
+        request.resource.data.qty is number &&
+        request.resource.data.qty > 0 &&
+        request.resource.data.calculatedPrice is number &&
+        request.resource.data.calculatedPrice >= 0 &&
+        request.resource.data.finalPrice is number &&
+        request.resource.data.finalPrice >= 0 &&
+        request.resource.data.discountAmount is number &&
+        request.resource.data.discountAmount >= 0 &&
+        request.resource.data.paymentMode in ['cash', 'online'];
+      allow delete: if isActiveUser();
+    }
+
+    // Immutable Edit/Delete Audit Trail (ONLY Admin can view; nobody can modify/erase)
+    match /auditLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isActiveUser() &&
+        request.resource.data.actorUserId == request.auth.uid &&
+        request.resource.data.action in ['edit', 'delete'] &&
+        request.resource.data.saleId is string &&
+        request.resource.data.before is map;
+      allow update, delete: if false;
     }
   }
 }

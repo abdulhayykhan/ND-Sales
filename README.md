@@ -34,13 +34,13 @@
 
 ### 3. Fast Reception Counter Flow
 - **Smart Service Autocomplete + Custom Entry:** Pre-seeded with **48 Naeem Documentation services across 7 categories** (Photocopy, Color & Inkjet, Plotter, Legal/Stamp Papers, Identity & CV, Finishing & Binding, Framing & Custom Items), plus 1-tap quick chips for high-frequency services and full custom free-text support.
-- **Automatic Pricing & Optional Discounts:** Unit rates calculate automatically (`unitPrice × qty`, default `qty = 1`), with editable default rates for variable jobs (`Spiral Binding 250+`, `Barcode Standee 1400+`) and an optional **Discounted Price** field that tracks exact concession amounts.
-- **Payment Mode & Notes:** 1-tap `Cash` (default) / `Online` toggle and optional note field.
-- **Mandatory Pre-Save Verification Modal:** Summarizes service, quantity, rate, discount, final payable amount, payment mode, and logging device so receptionists verify before saving.
+- **Fully Editable Pricing & Optional Discounts:** Unit rates auto-fill (`unitPrice × qty`, default `qty = 1`) and remain **editable on every service**, with an optional **Discounted Price** field that tracks exact concession amounts.
+- **Instant 1-Tap Save:** Clicking **Save Sale** logs immediately to Firestore with `Cash` / `Online` payment mode and optional notes (no confirmation popup delay).
 
-### 4. Tamper-Proof Role Security (`firestore.rules`)
-- **Reception Role:** Can log sales and view, search, filter, and sort all sales logs — **editing and deleting are blocked in both the UI and Firestore Security Rules**.
-- **Admin Role:** Full visual analytics, entry editing (with `updatedAt` / `updatedBy` audit markers), entry deletion, CSV export, device control, rate catalog management, and staff account provisioning.
+### 4. Tamper-Proof Activity & Audit Trail (`firestore.rules`)
+- **Reception Role:** Can log sales and view, search, filter, sort, edit, or delete entries in Sales Logs.
+- **Immutable Audit Logs (`/auditLogs`):** Every edit and deletion automatically records an un-editable, un-deletable audit snapshot in Firestore capturing **who** performed the action (`actorUsername`, `actorRole`), **which device** (`actorDeviceName`), **what was there before** (`before`), **what changed** (`after` + `changedFields`), or **what was deleted**.
+- **Owner-Only Visibility:** Only Admin can read `/auditLogs` — visible inside the dedicated **Activity** tab with before/after diffs.
 - **Real-Time Device Revocation:** Revoking a device in the Admin panel immediately signs that device out via live Firestore snapshot listeners.
 
 ### 5. Visual Admin Analytics & Management
@@ -75,11 +75,11 @@ ND-Sales/
 ├── public/                        # Brand logos, favicon, and PWA PNG icons
 ├── src/
 │   ├── components/
-│   │   ├── admin/                 # AdminWorkspace, Analytics, Devices, Services, Staff
+│   │   ├── admin/                 # AdminWorkspace, Analytics, AuditLogsView, Devices, Services, Staff
 │   │   ├── auth/                  # LoginScreen, DeviceSetupModal, FirebaseSetupGuide
 │   │   ├── common/                # Navbar (sync + PWA install), Toast
 │   │   ├── reception/             # ReceptionWorkspace
-│   │   └── sales/                 # QuickSaleForm, SaleConfirmModal, SalesLogsView, Edit/Delete modals
+│   │   └── sales/                 # QuickSaleForm, SalesLogsView, Edit/Delete modals
 │   ├── context/AuthContext.tsx    # Auth persistence, bootstrap flow, device listener
 │   ├── data/defaultServices.ts    # 48 pre-seeded services across 7 categories
 │   ├── lib/                       # firebase.ts, device.ts, format.ts, salesService.ts
@@ -100,6 +100,7 @@ ND-Sales/
 - `devices/{deviceId}` — Registered counters/phones (`name`, `userId`, `username`, `role`, `platform`, `browser`, `deviceType`, `status`, `lastActiveAt`).
 - `services/{serviceId}` — Service catalog and unit pricing (`name`, `category`, `unitPrice`, `isVariablePrice`, `isEditableDefault`, `aliases`, `active`).
 - `sales/{saleId}` — Sales records (`serviceName`, `category`, `isCustom`, `qty`, `unitPrice`, `calculatedPrice`, `finalPrice`, `discountAmount`, `paymentMode`, `note`, `deviceId`, `deviceName`, `userId`, `username`, `createdAt`, `updatedAt`, `updatedBy`).
+- `auditLogs/{logId}` — Immutable edit/delete activity records (`action`, `saleId`, `actorUserId`, `actorUsername`, `actorRole`, `actorDeviceId`, `actorDeviceName`, `before`, `after`, `changedFields`, `createdAt`).
 
 ---
 

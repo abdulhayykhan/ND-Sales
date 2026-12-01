@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import { Trash2, AlertTriangle, X } from 'lucide-react';
 import { formatDateTime, formatPKR } from '../../lib/format';
 import { deleteSaleEntry } from '../../lib/salesService';
-import { SaleEntry } from '../../types';
+import { AuditActor, SaleEntry } from '../../types';
 
 interface DeleteSaleModalProps {
   sale: SaleEntry | null;
+  actor: AuditActor;
   onClose: () => void;
   onSuccess: (message: string) => void;
   onError: (message: string) => void;
@@ -13,6 +14,7 @@ interface DeleteSaleModalProps {
 
 export const DeleteSaleModal: React.FC<DeleteSaleModalProps> = ({
   sale,
+  actor,
   onClose,
   onSuccess,
   onError,
@@ -24,7 +26,7 @@ export const DeleteSaleModal: React.FC<DeleteSaleModalProps> = ({
   const handleDelete = async () => {
     setDeleting(true);
     try {
-      await deleteSaleEntry(sale.id);
+      await deleteSaleEntry(sale, actor);
       onSuccess('Sale entry deleted.');
       onClose();
     } catch (err) {
@@ -44,7 +46,7 @@ export const DeleteSaleModal: React.FC<DeleteSaleModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-cream">Delete Sale Entry?</h3>
-              <p className="text-xs text-dim">Ye action permanent hai (undo nahi hoga)</p>
+              <p className="text-xs text-dim">Ye entry logs se remove ho jayegi</p>
             </div>
           </div>
           <button

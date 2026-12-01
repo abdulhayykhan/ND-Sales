@@ -3,11 +3,11 @@ import { X, Save } from 'lucide-react';
 import { SERVICE_CATEGORIES } from '../../data/defaultServices';
 import { formatPKR } from '../../lib/format';
 import { updateSaleEntry } from '../../lib/salesService';
-import { PaymentMode, SaleEntry } from '../../types';
+import { AuditActor, PaymentMode, SaleEntry } from '../../types';
 
 interface EditSaleModalProps {
   sale: SaleEntry | null;
-  adminUsername: string;
+  actor: AuditActor;
   onClose: () => void;
   onSuccess: (message: string) => void;
   onError: (message: string) => void;
@@ -15,7 +15,7 @@ interface EditSaleModalProps {
 
 export const EditSaleModal: React.FC<EditSaleModalProps> = ({
   sale,
-  adminUsername,
+  actor,
   onClose,
   onSuccess,
   onError,
@@ -65,7 +65,7 @@ export const EditSaleModal: React.FC<EditSaleModalProps> = ({
     setSaving(true);
     try {
       await updateSaleEntry(
-        sale.id,
+        sale,
         {
           serviceName,
           category,
@@ -77,7 +77,7 @@ export const EditSaleModal: React.FC<EditSaleModalProps> = ({
           paymentMode,
           note,
         },
-        adminUsername
+        actor
       );
       onSuccess('Sale entry updated successfully.');
       onClose();
@@ -90,13 +90,13 @@ export const EditSaleModal: React.FC<EditSaleModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="max-w-lg w-full glass-card rounded-2xl p-6 shadow-card border border-gold/30 space-y-4">
+      <div className="max-w-lg w-full glass-card rounded-2xl p-5 sm:p-6 shadow-card border border-gold/30 space-y-4">
         <div className="flex items-center justify-between">
           <div>
             <span className="text-[11px] font-mono text-gold uppercase">
-              Admin Edit
+              Edit Entry
             </span>
-            <h3 className="text-lg font-bold text-cream">Edit Sale Entry</h3>
+            <h3 className="text-lg font-bold text-cream">Update Sale Entry</h3>
           </div>
           <button
             onClick={onClose}
@@ -113,7 +113,7 @@ export const EditSaleModal: React.FC<EditSaleModalProps> = ({
               type="text"
               value={serviceName}
               onChange={(e) => setServiceName(e.target.value)}
-              className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-3.5 py-2.5 text-sm text-cream outline-none"
+              className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-cream outline-none"
             />
           </div>
 
@@ -151,9 +151,10 @@ export const EditSaleModal: React.FC<EditSaleModalProps> = ({
               <input
                 type="number"
                 min={1}
+                inputMode="numeric"
                 value={qty}
                 onChange={(e) => setQty(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-3 py-2.5 text-sm font-mono text-cream outline-none"
+                className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-3 py-2.5 text-base sm:text-sm font-mono text-cream outline-none"
               />
             </div>
             <div>
@@ -161,22 +162,24 @@ export const EditSaleModal: React.FC<EditSaleModalProps> = ({
               <input
                 type="number"
                 min={0}
+                inputMode="numeric"
                 value={unitPrice}
                 onChange={(e) => setUnitPrice(Math.max(0, Number(e.target.value) || 0))}
-                className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-3 py-2.5 text-sm font-mono text-cream outline-none"
+                className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-3 py-2.5 text-base sm:text-sm font-mono text-cream outline-none"
               />
             </div>
             <div>
               <label className="block text-xs text-dim mb-1">
-                Discounted Price
+                Discounted
               </label>
               <input
                 type="number"
                 min={0}
+                inputMode="numeric"
                 value={finalPriceInput}
                 onChange={(e) => setFinalPriceInput(e.target.value)}
                 placeholder={String(calculatedPrice)}
-                className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-3 py-2.5 text-sm font-mono text-cream outline-none"
+                className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-3 py-2.5 text-base sm:text-sm font-mono text-cream outline-none"
               />
             </div>
           </div>
@@ -187,7 +190,7 @@ export const EditSaleModal: React.FC<EditSaleModalProps> = ({
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-3.5 py-2.5 text-sm text-cream outline-none"
+              className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-cream outline-none"
             />
           </div>
 

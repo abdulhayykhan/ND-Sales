@@ -77,3 +77,42 @@ export interface SaleDraft {
   paymentMode: PaymentMode;
   note: string;
 }
+
+export interface SaleSnapshot {
+  serviceName: string;
+  category: string;
+  isCustom: boolean;
+  qty: number;
+  unitPrice: number;
+  calculatedPrice: number;
+  finalPrice: number;
+  discountAmount: number;
+  paymentMode: PaymentMode;
+  note: string;
+  deviceName: string;
+  username: string;
+  createdAt: number;
+}
+
+export interface AuditActor {
+  userId: string;
+  username: string;
+  role: UserRole;
+  deviceId: string;
+  deviceName: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  action: 'edit' | 'delete';
+  saleId: string;
+  actorUserId: string;
+  actorUsername: string;
+  actorRole: UserRole;
+  actorDeviceId: string;
+  actorDeviceName: string;
+  before: SaleSnapshot;
+  after: SaleSnapshot | null;
+  changedFields: string[];
+  createdAt: number;
+}

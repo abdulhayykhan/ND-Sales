@@ -20,10 +20,13 @@ import { createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { DEFAULT_SERVICES } from '../data/defaultServices';
 import {
   AppUser,
+  AuditActor,
+  AuditLogEntry,
   DeviceRecord,
   DeviceStatus,
   SaleDraft,
   SaleEntry,
+  SaleSnapshot,
   ServiceItem,
   UserRole,
 } from '../types';
@@ -404,8 +407,26 @@ export async function createSaleEntry(
   return ref.id;
 }
 
+function toSaleSnapshot(s: SaleEntry): SaleSnapshot {
+  return {
+    serviceName: s.serviceName,
+    category: s.category,
+    isCustom: s.isCustom,
+    qty: s.qty,
+    unitPrice: s.unitPrice,
+    calculatedPrice: s.calculatedPrice,
+    finalPrice: s.finalPrice,
+    discountAmount: s.discountAmount,
+    paymentMode: s.paymentMode,
+    note: s.note,
+    deviceName: s.deviceName,
+    username: s.username,
+    createdAt: s.createdAt,
+  };
+}
+
 export async function updateSaleEntry(
-  saleId: string,
+  originalSale: SaleEntry,
   updates: {
     serviceName: string;
     category: string;
@@ -417,21 +438,139 @@ export async function updateSaleEntry(
     paymentMode: 'cash' | 'online';
     note: string;
   },
-  adminUsername: string
+  actor: AuditActor
 ): Promise<void> {
   const firestore = requireDb();
-  await updateDoc(doc(firestore, 'sales', saleId), {
+  const cleanUpdates = {
     ...updates,
     serviceName: updates.serviceName.trim(),
     note: updates.note.trim(),
+  };
+
+  const before = toSaleSnapshot(originalSale);
+  const after: SaleSnapshot = {
+    ...before,
+    ...cleanUpdates,
+  };
+
+  const trackedKeys: (keyof typeof cleanUpdates)[] = [
+    'serviceName',
+    'category',
+    'qty',
+    'unitPrice',
+    'calculatedPrice',
+    'finalPrice',
+    'discountAmount',
+    'paymentMode',
+    'note',
+  ];
+  const changedFields = trackedKeys.filter((k) => before[k] !== after[k]);
+
+  const batch = writeBatch(firestore);
+  batch.update(doc(firestore, 'sales', originalSale.id), {
+    ...cleanUpdates,
     updatedAt: serverTimestamp(),
-    updatedBy: adminUsername,
+    updatedBy: actor.username,
   });
+  batch.set(doc(collection(firestore, 'auditLogs')), {
+    action: 'edit',
+    saleId: originalSale.id,
+    actorUserId: actor.userId,
+    actorUsername: actor.username,
+    actorRole: actor.role,
+    actorDeviceId: actor.deviceId,
+    actorDeviceName: actor.deviceName,
+    before,
+    after,
+    changedFields,
+    createdAt: serverTimestamp(),
+  });
+
+  await batch.commit();
 }
 
-export async function deleteSaleEntry(saleId: string): Promise<void> {
+export async function deleteSaleEntry(
+  originalSale: SaleEntry,
+  actor: AuditActor
+): Promise<void> {
   const firestore = requireDb();
-  await deleteDoc(doc(firestore, 'sales', saleId));
+  const batch = writeBatch(firestore);
+  batch.delete(doc(firestore, 'sales', originalSale.id));
+  batch.set(doc(collection(firestore, 'auditLogs')), {
+    action: 'delete',
+    saleId: originalSale.id,
+    actorUserId: actor.userId,
+    actorUsername: actor.username,
+    actorRole: actor.role,
+    actorDeviceId: actor.deviceId,
+    actorDeviceName: actor.deviceName,
+    before: toSaleSnapshot(originalSale),
+    after: null,
+    changedFields: ['deleted'],
+    createdAt: serverTimestamp(),
+  });
+  await batch.commit();
+}
+
+export function subscribeAuditLogsRange(
+  startMs: number,
+  endMs: number,
+  onChange: (logs: AuditLogEntry[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const firestore = requireDb();
+  const q = query(
+    collection(firestore, 'auditLogs'),
+    where('createdAt', '>=', Timestamp.fromMillis(startMs)),
+    where('createdAt', '<=', Timestamp.fromMillis(endMs)),
+    orderBy('createdAt', 'desc'),
+    limit(500)
+  );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: AuditLogEntry[] = snap.docs.map((docSnap) => {
+        const d = docSnap.data({ serverTimestamps: 'estimate' });
+        const b = (d.before || {}) as Record<string, unknown>;
+        const a = d.after as Record<string, unknown> | null;
+        const mapSnapshot = (raw: Record<string, unknown>): SaleSnapshot => ({
+          serviceName: String(raw.serviceName || ''),
+          category: String(raw.category || 'Custom'),
+          isCustom: Boolean(raw.isCustom),
+          qty: Number(raw.qty || 1),
+          unitPrice: Number(raw.unitPrice || 0),
+          calculatedPrice: Number(raw.calculatedPrice || 0),
+          finalPrice: Number(raw.finalPrice || 0),
+          discountAmount: Number(raw.discountAmount || 0),
+          paymentMode: raw.paymentMode === 'online' ? 'online' : 'cash',
+          note: String(raw.note || ''),
+          deviceName: String(raw.deviceName || 'Unknown Device'),
+          username: String(raw.username || 'staff'),
+          createdAt: toMillis(raw.createdAt),
+        });
+
+        return {
+          id: docSnap.id,
+          action: d.action === 'delete' ? 'delete' : 'edit',
+          saleId: String(d.saleId || ''),
+          actorUserId: String(d.actorUserId || ''),
+          actorUsername: String(d.actorUsername || 'staff'),
+          actorRole: d.actorRole === 'admin' ? 'admin' : 'reception',
+          actorDeviceId: String(d.actorDeviceId || ''),
+          actorDeviceName: String(d.actorDeviceName || 'Unknown Device'),
+          before: mapSnapshot(b),
+          after: a ? mapSnapshot(a) : null,
+          changedFields: Array.isArray(d.changedFields)
+            ? d.changedFields.map(String)
+            : [],
+          createdAt: toMillis(d.createdAt),
+        };
+      });
+      onChange(list);
+    },
+    (err) => onError?.(err)
+  );
 }
 
 export function subscribeAllUsers(

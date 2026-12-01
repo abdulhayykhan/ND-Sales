@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
+  History,
   Laptop,
   ListOrdered,
+  MoreHorizontal,
   PlusCircle,
   Tag,
   Users,
+  X,
 } from 'lucide-react';
 import { DEFAULT_SERVICES } from '../../data/defaultServices';
 import { useAuth } from '../../context/AuthContext';
@@ -13,18 +16,33 @@ import { DatePreset, getPresetRange, toDateInputValue } from '../../lib/format';
 import {
   subscribeAllDevices,
   subscribeAllUsers,
+  subscribeAuditLogsRange,
   subscribeSalesRange,
   subscribeServices,
 } from '../../lib/salesService';
-import { AppUser, DeviceRecord, SaleEntry, ServiceItem } from '../../types';
+import {
+  AppUser,
+  AuditLogEntry,
+  DeviceRecord,
+  SaleEntry,
+  ServiceItem,
+} from '../../types';
 import { QuickSaleForm } from '../sales/QuickSaleForm';
 import { SalesLogsView } from '../sales/SalesLogsView';
 import { AdminAnalytics } from './AdminAnalytics';
+import { AuditLogsView } from './AuditLogsView';
 import { DevicesManager } from './DevicesManager';
 import { ServicesCatalogManager } from './ServicesCatalogManager';
 import { StaffManager } from './StaffManager';
 
-type AdminTab = 'analytics' | 'entry' | 'logs' | 'devices' | 'services' | 'staff';
+type AdminTab =
+  | 'analytics'
+  | 'entry'
+  | 'logs'
+  | 'activity'
+  | 'devices'
+  | 'services'
+  | 'staff';
 
 interface AdminWorkspaceProps {
   onSuccess: (msg: string) => void;
@@ -35,6 +53,7 @@ const TABS: { id: AdminTab; label: string; icon: React.FC<{ className?: string }
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'entry', label: 'Quick Sale', icon: PlusCircle },
   { id: 'logs', label: 'Sales Logs', icon: ListOrdered },
+  { id: 'activity', label: 'Activity', icon: History },
   { id: 'devices', label: 'Devices', icon: Laptop },
   { id: 'services', label: 'Rates', icon: Tag },
   { id: 'staff', label: 'Staff', icon: Users },
@@ -44,8 +63,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   onSuccess,
   onError,
 }) => {
-  const { user, deviceId } = useAuth();
+  const { user, device, deviceId } = useAuth();
   const [tab, setTab] = useState<AdminTab>('analytics');
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
 
   const [services, setServices] = useState<ServiceItem[]>(DEFAULT_SERVICES);
   const [devices, setDevices] = useState<DeviceRecord[]>([]);
@@ -57,6 +77,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
   const [sales, setSales] = useState<SaleEntry[]>([]);
   const [loadingSales, setLoadingSales] = useState(true);
+
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [loadingAudit, setLoadingAudit] = useState(true);
 
   useEffect(() => {
     const unsubSrv = subscribeServices((list) => {
@@ -78,7 +101,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
   useEffect(() => {
     setLoadingSales(true);
-    const unsub = subscribeSalesRange(
+    const unsubSales = subscribeSalesRange(
       startMs,
       endMs,
       (list) => {
@@ -90,8 +113,40 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
         setLoadingSales(false);
       }
     );
-    return () => unsub();
+
+    setLoadingAudit(true);
+    const unsubAudit = subscribeAuditLogsRange(
+      startMs,
+      endMs,
+      (list) => {
+        setAuditLogs(list);
+        setLoadingAudit(false);
+      },
+      (err) => {
+        onError(err.message);
+        setLoadingAudit(false);
+      }
+    );
+
+    return () => {
+      unsubSales();
+      unsubAudit();
+    };
   }, [startMs, endMs, onError]);
+
+  const actor = useMemo(
+    () => ({
+      userId: user?.uid || '',
+      username: user?.username || 'admin',
+      role: user?.role || ('admin' as const),
+      deviceId: device?.id || deviceId,
+      deviceName: device?.name || 'Owner Device',
+    }),
+    [user, device, deviceId]
+  );
+
+  const isMoreTabActive =
+    tab === 'devices' || tab === 'services' || tab === 'staff';
 
   return (
     <>
@@ -116,11 +171,22 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                 <span>{t.label}</span>
                 {t.id === 'devices' && devices.length > 0 && (
                   <span
-                    className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                    className={`text-[10px] px-1.5 rounded-full ${
                       active ? 'bg-navy/20 text-navy' : 'bg-white/10 text-cream'
                     }`}
                   >
                     {devices.length}
+                  </span>
+                )}
+                {t.id === 'activity' && auditLogs.length > 0 && (
+                  <span
+                    className={`text-[10px] px-1.5 rounded-full font-mono ${
+                      active
+                        ? 'bg-navy/20 text-navy'
+                        : 'bg-amber-500/20 text-amber-300'
+                    }`}
+                  >
+                    {auditLogs.length}
                   </span>
                 )}
               </button>
@@ -132,6 +198,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
           <AdminAnalytics
             sales={sales}
             devices={devices}
+            auditLogs={auditLogs}
             loading={loadingSales}
             datePreset={datePreset}
             customStart={customStart}
@@ -141,6 +208,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
               setCustomStart(s);
               setCustomEnd(e);
             }}
+            onOpenActivity={() => setTab('activity')}
           />
         )}
 
@@ -168,9 +236,25 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
               setCustomEnd(e);
             }}
             canModify={true}
-            adminUsername={user?.username || 'admin'}
+            canExport={true}
+            actor={actor}
             onSuccess={onSuccess}
             onError={onError}
+          />
+        )}
+
+        {tab === 'activity' && (
+          <AuditLogsView
+            logs={auditLogs}
+            loading={loadingAudit}
+            datePreset={datePreset}
+            customStart={customStart}
+            customEnd={customEnd}
+            onDatePresetChange={setDatePreset}
+            onCustomDateChange={(s, e) => {
+              setCustomStart(s);
+              setCustomEnd(e);
+            }}
           />
         )}
 
@@ -202,28 +286,125 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
         )}
       </div>
 
-      {/* Mobile Fixed Bottom Navigation */}
+      {/* Mobile "More" Drawer for Devices / Rates / Staff */}
+      {mobileMoreOpen && (
+        <div
+          className="sm:hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end"
+          onClick={() => setMobileMoreOpen(false)}
+        >
+          <div
+            className="w-full glass-card rounded-t-2xl p-4 pb-6 space-y-2 border-t border-gold/30"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-white/10">
+              <span className="text-xs font-bold uppercase tracking-wider text-gold">
+                Manage Counter & Settings
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileMoreOpen(false)}
+                className="p-1 rounded-lg bg-white/5 text-dim"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {(
+              [
+                {
+                  id: 'devices',
+                  label: `Connected Devices (${devices.length})`,
+                  desc: 'View, rename ya revoke devices',
+                  icon: Laptop,
+                },
+                {
+                  id: 'services',
+                  label: 'Services & Rate List',
+                  desc: 'Manage 48+ rates & custom services',
+                  icon: Tag,
+                },
+                {
+                  id: 'staff',
+                  label: 'Staff Logins',
+                  desc: 'Create & manage reception accounts',
+                  icon: Users,
+                },
+              ] as const
+            ).map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setTab(item.id);
+                    setMobileMoreOpen(false);
+                  }}
+                  className={`w-full p-3.5 rounded-xl border flex items-center gap-3 text-left transition ${
+                    tab === item.id
+                      ? 'bg-gold/15 border-gold/40 text-cream'
+                      : 'bg-[#040d1a] border-white/10 text-cream/90'
+                  }`}
+                >
+                  <Icon className="w-5 h-5 text-gold shrink-0" />
+                  <div>
+                    <p className="text-sm font-bold">{item.label}</p>
+                    <p className="text-[11px] text-dim">{item.desc}</p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Fixed Bottom Navigation (5 crisp thumb targets) */}
       <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-white/10 bg-[#05101f]/95 backdrop-blur-xl pb-safe">
-        <div className="grid grid-cols-6 px-1.5 pt-1.5 gap-1">
-          {TABS.map((t) => {
-            const Icon = t.icon;
-            const active = tab === t.id;
+        <div className="grid grid-cols-5 px-1.5 pt-1.5 gap-1">
+          {[
+            { id: 'analytics' as const, label: 'Stats', icon: BarChart3 },
+            { id: 'entry' as const, label: 'Sale', icon: PlusCircle },
+            { id: 'logs' as const, label: 'Logs', icon: ListOrdered },
+            { id: 'activity' as const, label: 'Activity', icon: History },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
             return (
               <button
-                key={t.id}
+                key={item.id}
                 type="button"
-                onClick={() => setTab(t.id)}
-                className={`py-2 px-1 rounded-xl text-[10px] font-semibold flex flex-col items-center justify-center gap-1 transition ${
+                onClick={() => {
+                  setTab(item.id);
+                  setMobileMoreOpen(false);
+                }}
+                className={`relative py-2 px-1 rounded-xl text-[10px] font-semibold flex flex-col items-center justify-center gap-1 transition ${
                   active
                     ? 'bg-gold/15 text-gold border border-gold/30'
                     : 'text-dim hover:text-cream'
                 }`}
               >
                 <Icon className="w-4 h-4" />
-                <span className="truncate max-w-full">{t.label}</span>
+                <span>{item.label}</span>
+                {item.id === 'activity' && auditLogs.length > 0 && (
+                  <span className="absolute top-1 right-2 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-navy font-mono text-[9px] font-bold flex items-center justify-center">
+                    {auditLogs.length > 99 ? '99+' : auditLogs.length}
+                  </span>
+                )}
               </button>
             );
           })}
+
+          <button
+            type="button"
+            onClick={() => setMobileMoreOpen((o) => !o)}
+            className={`py-2 px-1 rounded-xl text-[10px] font-semibold flex flex-col items-center justify-center gap-1 transition ${
+              isMoreTabActive || mobileMoreOpen
+                ? 'bg-gold/15 text-gold border border-gold/30'
+                : 'text-dim hover:text-cream'
+            }`}
+          >
+            <MoreHorizontal className="w-4 h-4" />
+            <span>More</span>
+          </button>
         </div>
       </nav>
     </>

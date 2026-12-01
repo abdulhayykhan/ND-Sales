@@ -26,7 +26,7 @@ export const ReceptionWorkspace: React.FC<ReceptionWorkspaceProps> = ({
   onSuccess,
   onError,
 }) => {
-  const { user } = useAuth();
+  const { user, device } = useAuth();
   const [tab, setTab] = useState<'entry' | 'logs'>('entry');
 
   const [services, setServices] = useState<ServiceItem[]>(DEFAULT_SERVICES);
@@ -187,8 +187,15 @@ export const ReceptionWorkspace: React.FC<ReceptionWorkspaceProps> = ({
               setCustomStart(s);
               setCustomEnd(e);
             }}
-            canModify={false}
-            adminUsername={user?.username || 'staff'}
+            canModify={true}
+            canExport={false}
+            actor={{
+              userId: user?.uid || '',
+              username: user?.username || 'reception',
+              role: user?.role || 'reception',
+              deviceId: device?.id || '',
+              deviceName: device?.name || 'Reception Device',
+            }}
             onSuccess={onSuccess}
             onError={onError}
           />
