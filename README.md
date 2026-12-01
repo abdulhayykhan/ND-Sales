@@ -32,10 +32,12 @@
 - **Device Tagging:** On first sign-in on any new browser or phone, the device registers a human-readable name (e.g., `Counter PC`, `Reception Mobile`, `Owner Phone`) alongside detected OS/browser metadata.
 - Every logged sale automatically records `deviceId`, `deviceName`, and `username`.
 
-### 3. Fast Reception Counter Flow
-- **Smart Service Autocomplete + Custom Entry:** Pre-seeded with **48 Naeem Documentation services across 7 categories** (Photocopy, Color & Inkjet, Plotter, Legal/Stamp Papers, Identity & CV, Finishing & Binding, Framing & Custom Items), plus 1-tap quick chips for high-frequency services and full custom free-text support.
-- **Fully Editable Pricing & Optional Discounts:** Unit rates auto-fill (`unitPrice × qty`, default `qty = 1`) and remain **editable on every service**, with an optional **Discounted Price** field that tracks exact concession amounts.
-- **Instant 1-Tap Save:** Clicking **Save Sale** logs immediately to Firestore with `Cash` / `Online` payment mode and optional notes (no confirmation popup delay).
+### 3. Ultra-Fast Counter Entry & Voice Logging
+- **🎤 Instant Voice-to-Entry (`< 5ms` Local Parsing):** Tap **Voice**, speak naturally (e.g., *"color print quantity 5 discounted price 200"*, *"pvc card two online"*, or *"panaflex 1200 easypaisa"*), and tap **Done & Fill**. Uses the browser's `Web Speech API` plus a zero-latency local parser (`src/lib/voiceParser.ts`) supporting English & Roman Urdu numbers, aliases, discounts, custom services, and payment modes.
+- **⚡ `1-Tap` Express Mode:** Toggle `1-Tap` ON to log frequent fixed-rate services (`Qty 1`) immediately in a single tap.
+- **🔁 Repeat Last & Quick Qty Pills:** 1-tap **Repeat Last** bar for consecutive identical orders, usage-ranked compact horizontal quick-services strip, and `×2 / ×5 / ×10 / ×20 / ×50` quantity presets.
+- **Smart Service Autocomplete + Custom Entry:** Pre-seeded with **48 Naeem Documentation services across 7 categories** (Photocopy, Color & Inkjet, Plotter, Legal/Stamp Papers, Identity & CV, Finishing & Binding, Framing & Custom Items) plus custom free-text entry.
+- **Fully Editable Rates & Optional Discounts:** Unit rates auto-fill (`unitPrice × qty`, default `qty = 1`) and stay **editable on every service**, with collapsible `+ Discount / Note` and direct 1-click **Save Sale** (plus PC shortcuts: `/` to focus search, `Enter` to save).
 
 ### 4. Tamper-Proof Activity & Audit Trail (`firestore.rules`)
 - **Reception Role:** Can log sales and view, search, filter, sort, edit, or delete entries in Sales Logs.
@@ -62,7 +64,7 @@
 | **Frontend** | React 18, TypeScript, Vite |
 | **Styling & Icons** | Tailwind CSS, Lucide React |
 | **Charts** | Recharts |
-| **PWA** | `vite-plugin-pwa` (Workbox SW + Web App Manifest) |
+| **PWA & Voice** | `vite-plugin-pwa` (Workbox SW + Manifest), Browser `Web Speech API` |
 | **Backend & Auth** | Firebase Authentication + Cloud Firestore (Spark Free Tier) |
 | **Hosting & CI/CD** | Vercel (auto-deployed from GitHub `main`) |
 
@@ -82,7 +84,7 @@ ND-Sales/
 │   │   └── sales/                 # QuickSaleForm, SalesLogsView, Edit/Delete modals
 │   ├── context/AuthContext.tsx    # Auth persistence, bootstrap flow, device listener
 │   ├── data/defaultServices.ts    # 48 pre-seeded services across 7 categories
-│   ├── lib/                       # firebase.ts, device.ts, format.ts, salesService.ts
+│   ├── lib/                       # firebase.ts, device.ts, format.ts, salesService.ts, voiceParser.ts
 │   └── types/index.ts             # Shared TypeScript interfaces
 ├── firebase.json                  # Firestore & Auth CLI configuration
 ├── firestore.rules                # Role-based Firestore security rules
