@@ -6,7 +6,20 @@ import { detectDeviceMetadata, getSuggestedDeviceNames } from '../../lib/device'
 export const DeviceSetupModal: React.FC = () => {
   const { user, registerDevice, logout } = useAuth();
   const meta = detectDeviceMetadata();
-  const suggestions = getSuggestedDeviceNames(meta.deviceType);
+  const baseSuggestions = getSuggestedDeviceNames(meta.deviceType);
+  const suggestions =
+    user?.role === 'admin'
+      ? [
+          meta.deviceType === 'mobile'
+            ? 'Owner Phone'
+            : meta.deviceType === 'tablet'
+              ? 'Owner Tablet'
+              : 'Owner Laptop',
+          ...baseSuggestions.filter(
+            (s) => s !== 'Owner Phone' && s !== 'Owner Laptop'
+          ),
+        ]
+      : baseSuggestions;
 
   const [deviceName, setDeviceName] = useState(suggestions[0] || 'Counter Device');
   const [saving, setSaving] = useState(false);
@@ -70,12 +83,11 @@ export const DeviceSetupModal: React.FC = () => {
             </label>
             <input
               type="text"
-              autoFocus
               maxLength={40}
               placeholder="e.g. Counter PC, Reception Mobile"
               value={deviceName}
               onChange={(e) => setDeviceName(e.target.value)}
-              className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-4 py-3 text-sm text-cream outline-none transition"
+              className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-4 py-3 text-base sm:text-sm text-cream outline-none transition"
             />
             <div className="flex flex-wrap gap-1.5 mt-2.5">
               {suggestions.map((item) => (

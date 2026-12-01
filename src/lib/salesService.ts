@@ -5,6 +5,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit,
   onSnapshot,
@@ -107,7 +108,17 @@ export async function seedDefaultServicesIfEmpty(): Promise<number> {
 
 export async function fetchUserProfile(uid: string): Promise<AppUser | null> {
   const firestore = requireDb();
-  const snap = await getDoc(doc(firestore, 'users', uid));
+  const ref = doc(firestore, 'users', uid);
+  let snap;
+  try {
+    snap = await getDoc(ref);
+    if (!snap.exists()) {
+      snap = await getDocFromServer(ref);
+    }
+  } catch {
+    await new Promise((r) => setTimeout(r, 600));
+    snap = await getDocFromServer(ref);
+  }
   if (!snap.exists()) return null;
   const data = snap.data();
   return {
@@ -202,29 +213,34 @@ export async function touchDeviceHeartbeat(deviceId: string): Promise<void> {
 
 export function subscribeDeviceRecord(
   deviceId: string,
-  onChange: (record: DeviceRecord | null) => void
+  onChange: (record: DeviceRecord | null) => void,
+  onError?: (err: Error) => void
 ): () => void {
   const firestore = requireDb();
-  return onSnapshot(doc(firestore, 'devices', deviceId), (snap) => {
-    if (!snap.exists()) {
-      onChange(null);
-      return;
-    }
-    const d = snap.data({ serverTimestamps: 'estimate' });
-    onChange({
-      id: snap.id,
-      name: String(d.name || 'Unnamed Device'),
-      userId: String(d.userId || ''),
-      username: String(d.username || ''),
-      role: d.role === 'admin' ? 'admin' : 'reception',
-      platform: String(d.platform || 'Unknown'),
-      browser: String(d.browser || 'Browser'),
-      deviceType: (d.deviceType as DeviceRecord['deviceType']) || 'desktop',
-      status: d.status === 'revoked' ? 'revoked' : 'active',
-      createdAt: toMillis(d.createdAt),
-      lastActiveAt: toMillis(d.lastActiveAt),
-    });
-  });
+  return onSnapshot(
+    doc(firestore, 'devices', deviceId),
+    (snap) => {
+      if (!snap.exists()) {
+        onChange(null);
+        return;
+      }
+      const d = snap.data({ serverTimestamps: 'estimate' });
+      onChange({
+        id: snap.id,
+        name: String(d.name || 'Unnamed Device'),
+        userId: String(d.userId || ''),
+        username: String(d.username || ''),
+        role: d.role === 'admin' ? 'admin' : 'reception',
+        platform: String(d.platform || 'Unknown'),
+        browser: String(d.browser || 'Browser'),
+        deviceType: (d.deviceType as DeviceRecord['deviceType']) || 'desktop',
+        status: d.status === 'revoked' ? 'revoked' : 'active',
+        createdAt: toMillis(d.createdAt),
+        lastActiveAt: toMillis(d.lastActiveAt),
+      });
+    },
+    (err) => onError?.(err)
+  );
 }
 
 export function subscribeAllDevices(

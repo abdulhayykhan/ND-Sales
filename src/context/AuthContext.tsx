@@ -84,63 +84,71 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         deviceUnsubRef.current = null;
       }
       const devId = deviceIdRef.current;
-      deviceUnsubRef.current = subscribeDeviceRecord(devId, async (devRecord) => {
-        if (!devRecord) {
-          const cachedName = getStoredDeviceName();
-          if (cachedName && !registeringRef.current) {
-            registeringRef.current = true;
-            try {
-              const registered = await registerOrUpdateDevice({
-                deviceId: devId,
-                name: cachedName,
-                userId: profile.uid,
-                username: profile.username,
-                role: profile.role,
-              });
-              setDevice(registered);
-              setNeedsDeviceRegistration(false);
-            } catch {
+      deviceUnsubRef.current = subscribeDeviceRecord(
+        devId,
+        async (devRecord) => {
+          if (!devRecord) {
+            const cachedName = getStoredDeviceName();
+            if (cachedName && !registeringRef.current) {
+              registeringRef.current = true;
+              try {
+                const registered = await registerOrUpdateDevice({
+                  deviceId: devId,
+                  name: cachedName,
+                  userId: profile.uid,
+                  username: profile.username,
+                  role: profile.role,
+                });
+                setDevice(registered);
+                setNeedsDeviceRegistration(false);
+              } catch {
+                setNeedsDeviceRegistration(true);
+              } finally {
+                registeringRef.current = false;
+              }
+            } else {
+              setDevice(null);
               setNeedsDeviceRegistration(true);
-            } finally {
-              registeringRef.current = false;
             }
-          } else {
-            setDevice(null);
-            setNeedsDeviceRegistration(true);
+            setLoading(false);
+            return;
           }
+
+          if (devRecord.status === 'revoked') {
+            clearStoredDeviceName();
+            await performSignOut('This device has been revoked by Admin.');
+            setLoading(false);
+            return;
+          }
+
+          setStoredDeviceName(devRecord.name);
+          setDevice(devRecord);
+          setNeedsDeviceRegistration(false);
           setLoading(false);
-          return;
-        }
 
-        if (devRecord.status === 'revoked') {
-          clearStoredDeviceName();
-          await performSignOut('This device has been revoked by Admin.');
+          // If another user signed in on this already-registered device, update owner metadata
+          if (
+            (devRecord.userId !== profile.uid || devRecord.role !== profile.role) &&
+            !registeringRef.current
+          ) {
+            registeringRef.current = true;
+            void registerOrUpdateDevice({
+              deviceId: devId,
+              name: devRecord.name,
+              userId: profile.uid,
+              username: profile.username,
+              role: profile.role,
+            }).finally(() => {
+              registeringRef.current = false;
+            });
+          }
+        },
+        (err) => {
+          setAuthError(`Device check error: ${err.message}`);
+          setNeedsDeviceRegistration(true);
           setLoading(false);
-          return;
         }
-
-        setStoredDeviceName(devRecord.name);
-        setDevice(devRecord);
-        setNeedsDeviceRegistration(false);
-        setLoading(false);
-
-        // If another user signed in on this already-registered device, update owner metadata
-        if (
-          (devRecord.userId !== profile.uid || devRecord.role !== profile.role) &&
-          !registeringRef.current
-        ) {
-          registeringRef.current = true;
-          void registerOrUpdateDevice({
-            deviceId: devId,
-            name: devRecord.name,
-            userId: profile.uid,
-            username: profile.username,
-            role: profile.role,
-          }).finally(() => {
-            registeringRef.current = false;
-          });
-        }
-      });
+      );
     },
     [performSignOut]
   );

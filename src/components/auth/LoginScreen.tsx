@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Eye,
@@ -30,6 +30,12 @@ export const LoginScreen: React.FC = () => {
   const [localError, setLocalError] = useState<string | null>(null);
 
   const error = localError || authError;
+
+  useEffect(() => {
+    if (authError) {
+      setSubmitting(false);
+    }
+  }, [authError]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,16 +71,25 @@ export const LoginScreen: React.FC = () => {
         await login(username, password);
       }
     } catch (err) {
+      setSubmitting(false);
       const msg = err instanceof Error ? err.message : 'Login failed.';
-      if (msg.includes('invalid-credential') || msg.includes('wrong-password') || msg.includes('user-not-found')) {
-        setLocalError('Username ya password galat hai.');
+      if (
+        msg.includes('invalid-credential') ||
+        msg.includes('wrong-password') ||
+        msg.includes('user-not-found')
+      ) {
+        setLocalError('Username ya password galat hai (capital letters aur space check karein).');
+      } else if (msg.includes('too-many-requests')) {
+        setLocalError('Zyada galat attempts ki wajah se temporary block hua hai — 1 minute baad try karein.');
+      } else if (msg.includes('network-request-failed')) {
+        setLocalError('Internet connection slow ya offline hai — network check karke dubara try karein.');
+      } else if (msg.includes('user-disabled')) {
+        setLocalError('Ye account disabled hai.');
       } else if (msg.includes('email-already-in-use')) {
         setLocalError('Ye username pehle se maujood hai.');
       } else {
         setLocalError(msg);
       }
-    } finally {
-      setSubmitting(false);
     }
   };
 
@@ -154,10 +169,12 @@ export const LoginScreen: React.FC = () => {
                 type="text"
                 autoComplete="username"
                 autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 placeholder={mode === 'bootstrap' ? 'e.g. admin' : 'e.g. reception1 or admin'}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                className="w-full bg-[#040d1a] border border-white/10 focus:border-gold rounded-xl pl-10 pr-4 py-3 text-sm text-cream placeholder:text-dim/50 outline-none transition"
+                className="w-full bg-[#040d1a] border border-white/10 focus:border-gold rounded-xl pl-10 pr-4 py-3 text-base sm:text-sm text-cream placeholder:text-dim/50 outline-none transition"
               />
             </div>
           </div>
@@ -186,10 +203,13 @@ export const LoginScreen: React.FC = () => {
               <input
                 type={showPassword ? 'text' : 'password'}
                 autoComplete={mode === 'bootstrap' ? 'new-password' : 'current-password'}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 placeholder="Enter password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full bg-[#040d1a] border border-white/10 focus:border-gold rounded-xl pl-10 pr-11 py-3 text-sm text-cream placeholder:text-dim/50 outline-none transition"
+                className="w-full bg-[#040d1a] border border-white/10 focus:border-gold rounded-xl pl-10 pr-11 py-3 text-base sm:text-sm text-cream placeholder:text-dim/50 outline-none transition"
               />
               <button
                 type="button"
