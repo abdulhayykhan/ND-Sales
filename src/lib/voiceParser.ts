@@ -79,134 +79,143 @@ const NUMBER_WORDS: Record<string, number> = {
   hazaar: 1000,
 };
 
-// Map Urdu script number words and common shop vocabulary into normalized tokens
-const URDU_WORD_REPLACEMENTS: [RegExp, string][] = [
-  // Urdu/Arabic digits -> ASCII digits
-  [/[۰٠]/g, '0'],
-  [/[۱١]/g, '1'],
-  [/[۲٢]/g, '2'],
-  [/[۳٣]/g, '3'],
-  [/[۴٤]/g, '4'],
-  [/[۵٥]/g, '5'],
-  [/[۶٦]/g, '6'],
-  [/[۷٧]/g, '7'],
-  [/[۸٨]/g, '8'],
-  [/[۹٩]/g, '9'],
+const URDU_CHAR = '[\\u0600-\\u06FF]';
 
-  // Compound Urdu numbers (hundreds & thousands)
-  [/بارہ\s*سو/g, ' 1200 '],
-  [/پندرہ\s*سو/g, ' 1500 '],
-  [/گیارہ\s*سو/g, ' 1100 '],
-  [/تیرہ\s*سو/g, ' 1300 '],
-  [/چودہ\s*سو/g, ' 1400 '],
-  [/سولہ\s*سو/g, ' 1600 '],
-  [/سترہ\s*سو/g, ' 1700 '],
-  [/اٹھارہ\s*سو/g, ' 1800 '],
-  [/ایک\s*ہزار/g, ' 1000 '],
-  [/دو\s*ہزار/g, ' 2000 '],
-  [/تین\s*ہزار/g, ' 3000 '],
-  [/پانچ\s*ہزار/g, ' 5000 '],
-  [/ایک\s*سو/g, ' 100 '],
-  [/دو\s*سو/g, ' 200 '],
-  [/تین\s*سو/g, ' 300 '],
-  [/چار\s*سو/g, ' 400 '],
-  [/پانچ\s*سو/g, ' 500 '],
-  [/چھ\s*سو/g, ' 600 '],
-  [/سات\s*سو/g, ' 700 '],
-  [/آٹھ\s*سو/g, ' 800 '],
-  [/نو\s*سو/g, ' 900 '],
+function replaceUrduWhole(input: string, body: string, replacement: string): string {
+  // Use leading capture instead of lookbehind for maximum Safari/iOS compatibility
+  const re = new RegExp(`(^|[^\\u0600-\\u06FF])(?:${body})(?!${URDU_CHAR})`, 'g');
+  return input.replace(re, (_, pre: string) => `${pre} ${replacement} `);
+}
 
-  // Basic Urdu numbers
-  [/پچاس/g, ' 50 '],
-  [/چالیس/g, ' 40 '],
-  [/پچیس/g, ' 25 '],
-  [/تیس/g, ' 30 '],
-  [/بیس/g, ' 20 '],
-  [/پندرہ/g, ' 15 '],
-  [/بارہ/g, ' 12 '],
-  [/گیارہ/g, ' 11 '],
-  [/ساٹھ/g, ' 60 '],
-  [/ستر/g, ' 70 '],
-  [/اسی/g, ' 80 '],
-  [/نوے/g, ' 90 '],
-  [/ہزار/g, ' 1000 '],
-  [/دس/g, ' 10 '],
-  [/نو(?!ٹ)/g, ' 9 '],
-  [/آٹھ/g, ' 8 '],
-  [/سات/g, ' 7 '],
-  [/چھ/g, ' 6 '],
-  [/پانچ/g, ' 5 '],
-  [/چار/g, ' 4 '],
-  [/تین/g, ' 3 '],
-  [/دو(?=\s|$)/g, ' 2 '],
-  [/ایک/g, ' 1 '],
-  [/سو(?=\s|$)/g, ' 100 '],
+// Map Urdu script shop vocabulary, numbers, and keywords in priority order
+// (longest / multi-word service phrases MUST run before single-word keywords/numbers)
+const URDU_WORD_REPLACEMENTS: [string, string][] = [
+  // 1. Multi-word & specific shop service phrases
+  ['فوٹو\\s*کاپی', 'photocopy'],
+  ['رنگین\\s*پرنٹ|کلر\\s*پرنٹ', 'color print'],
+  ['بلیک\\s*اینڈ\\s*وائٹ|سادہ\\s*پرنٹ|کالا\\s*پرنٹ', 'bw print'],
+  ['گلسی\\s*اسٹیکر|گلاسی\\s*اسٹیکر', 'glossy sticker'],
+  ['ٹرانسپیرنٹ\\s*اسٹیکر', 'transparent sticker'],
+  ['گلسی\\s*پرنٹ|گلاسی\\s*پرنٹ', 'glossy print'],
+  ['میٹ\\s*پرنٹ', 'matte print'],
+  ['پلاٹر', 'plotter'],
+  ['اسٹامپ\\s*پیپر|اشٹام\\s*پیپر|اسٹام|اشٹام', 'stamp paper'],
+  ['حلف\\s*نامہ|بیان\\s*حلفی', 'affidavit'],
+  ['اقرار\\s*نامہ|معاہدہ|کرایہ\\s*نامہ', 'agreement'],
+  ['ای\\s*اسٹامپ|ای\\s*چالان|چالان', 'estamp challan'],
+  ['پاسپورٹ\\s*سائز\\s*تصاویر|پاسپورٹ\\s*سائز\\s*تصویر|پاسپورٹ\\s*سائز|پاسپورٹ\\s*تصاویر|پاسپورٹ\\s*تصویر', 'passport size pics'],
+  ['تصاویر|تصویر|فوٹو', 'passport size pics'],
+  ['نادرا|بائیو\\s*میٹرک|بائیومیٹرک|تصدیق', 'nadra biometric'],
+  ['پی\\s*وی\\s*سی\\s*کارڈ|پی\\s*وی\\s*سی', 'pvc card'],
+  ['ہارڈ\\s*کوٹنگ\\s*کارڈ|ہارڈ\\s*کوٹنگ', 'hard coating card'],
+  ['پروفیشنل\\s*سی\\s*وی|کینوا\\s*سی\\s*وی', 'professional canva cv'],
+  ['سی\\s*وی|ریزیومے', 'cv resume'],
+  ['لرنر\\s*لائسنس|لائسنس', 'learners license'],
+  ['سافٹ\\s*لامینیشن|نرم\\s*لامینیشن', 'soft lamination'],
+  ['ہارڈ\\s*لامینیشن|سخت\\s*لامینیشن', 'hard lamination'],
+  ['لامینیشن', 'lamination'],
+  ['اسپائرل\\s*بائنڈنگ|اسپائرل', 'spiral binding'],
+  ['تھیسس\\s*بائنڈنگ|تھیسس', 'thesis binding'],
+  ['بائنڈنگ', 'binding'],
+  ['کورنگ|کور', 'covering'],
+  ['فوٹو\\s*فریم|فریم', 'photo frame'],
+  ['مگ\\s*پرنٹنگ|مگ', 'mug printing'],
+  ['فلیش\\s*اسٹامپ|مہر', 'flash stamp'],
+  ['وزٹنگ\\s*کارڈ|بزنس\\s*کارڈ', 'visiting card'],
+  ['ڈبل\\s*سائیڈ|دونوں\\s*طرف', 'double side'],
+  ['سنگل\\s*سائیڈ|ایک\\s*طرف', 'single side'],
+  ['بارکوڈ\\s*اسٹینڈی|اسٹینڈی', 'barcode standee'],
+  ['پینا\\s*فلیکس|پینافلیکس|فلیکس|بینر', 'panaflex'],
+  ['گاڑی\\s*ٹیکس|وہیکل\\s*ٹیکس|ٹیکس', 'vehicle tax'],
+  ['آن\\s*لائن\\s*اپلائی|اپلیکیشن', 'online applications'],
+  ['اے\\s*تھری|اے\\s*3', 'a3'],
+  ['اے\\s*فور|اے\\s*4', 'a4'],
+  ['اے\\s*فائیو|اے\\s*5', 'a5'],
+  ['پرنٹ', 'print'],
+  ['کارڈ', 'card'],
 
-  // Urdu payment, quantity, rate, and discount keywords
-  [/ڈسکاؤنٹڈ\s*پرائس|ڈسکاؤنٹ\s*پرائس|ڈسکاؤنٹ\s*کے\s*بعد|فائنل\s*پرائس|فائنل\s*رقم/g, ' discounted price '],
-  [/ڈسکاؤنٹ|رعایت|چھوٹ/g, ' discount '],
-  [/کم(?=\s|$)/g, ' kam '],
-  [/تعداد|مقدار|عدد|نگ|کاپیاں|کاپی(?!\s*پرنٹ)/g, ' quantity '],
-  [/ریٹ|قیمت|چارجز|فیس|رقم/g, ' rate '],
-  [/روپے|روپیہ/g, ' rs '],
-  [/کیش|نقد/g, ' cash '],
-  [/آن\s*لائن|آنلائن/g, ' online '],
-  [/ایزی\s*پیسہ/g, ' easypaisa '],
-  [/جاز\s*کیش/g, ' jazzcash '],
-  [/بینک|ٹرانسفر/g, ' bank '],
-  [/کسٹم/g, ' custom '],
-  [/والا|والی|والے|کے|کی|کا|میں|اور/g, ' '],
+  // 2. Payment, quantity, rate, and discount keywords
+  ['ڈسکاؤنٹڈ\\s*پرائس|ڈسکاؤنٹ\\s*پرائس|ڈسکاؤنٹ\\s*کے\\s*بعد|فائنل\\s*پرائس|فائنل\\s*رقم', 'discounted price'],
+  ['ڈسکاؤنٹ|رعایت|چھوٹ', 'discount'],
+  ['کم', 'kam'],
+  ['تعداد|مقدار|عدد|نگ|کاپیاں|کاپی', 'quantity'],
+  ['ریٹ|قیمت|چارجز|فیس|رقم', 'rate'],
+  ['روپے|روپیہ', 'rs'],
+  ['کیش|نقد', 'cash'],
+  ['آن\\s*لائن|آنلائن', 'online'],
+  ['ایزی\\s*پیسہ', 'easypaisa'],
+  ['جاز\\s*کیش', 'jazzcash'],
+  ['بینک|ٹرانسفر', 'bank'],
+  ['کسٹم', 'custom'],
+  ['والا|والی|والے|کے|کی|کا|میں|اور', ''],
 
-  // Urdu shop service vocabulary -> catalog terms
-  [/فوٹو\s*کاپی/g, ' photocopy '],
-  [/رنگین\s*پرنٹ|کلر\s*پرنٹ/g, ' color print '],
-  [/بلیک\s*اینڈ\s*وائٹ|سادہ\s*پرنٹ|کالا\s*پرنٹ/g, ' bw print '],
-  [/گلسی\s*اسٹیکر|گلاسی\s*اسٹیکر/g, ' glossy sticker '],
-  [/ٹرانسپیرنٹ\s*اسٹیکر/g, ' transparent sticker '],
-  [/گلسی\s*پرنٹ|گلاسی\s*پرنٹ/g, ' glossy print '],
-  [/میٹ\s*پرنٹ/g, ' matte print '],
-  [/پلاٹر/g, ' plotter '],
-  [/اسٹامپ\s*پیپر|اشٹام\s*پیپر|اسٹام|اشٹام/g, ' stamp paper '],
-  [/حلف\s*نامہ|بیان\s*حلفی/g, ' affidavit '],
-  [/اقرار\s*نامہ|معاہدہ|کرایہ\s*نامہ/g, ' agreement '],
-  [/ای\s*اسٹامپ|ای\s*چالان|چالان/g, ' estamp challan '],
-  [/پاسپورٹ\s*سائز|پاسپورٹ\s*تصاویر|پاسپورٹ\s*تصویر|تصاویر|تصویر|فوٹو/g, ' passport size pics '],
-  [/نادرا|بائیو\s*میٹرک|بائیومیٹرک|تصدیق/g, ' nadra biometric '],
-  [/پی\s*وی\s*سی\s*کارڈ|پی\s*وی\s*سی/g, ' pvc card '],
-  [/ہارڈ\s*کوٹنگ/g, ' hard coating card '],
-  [/پروفیشنل\s*سی\s*وی|کینوا\s*سی\s*وی/g, ' professional canva cv '],
-  [/سی\s*وی|ریزیومے/g, ' cv resume '],
-  [/لرنر\s*لائسنس|لائسنس/g, ' learners license '],
-  [/سافٹ\s*لامینیشن|نرم\s*لامینیشن/g, ' soft lamination '],
-  [/ہارڈ\s*لامینیشن|سخت\s*لامینیشن/g, ' hard lamination '],
-  [/لامینیشن/g, ' lamination '],
-  [/اسپائرل\s*بائنڈنگ|اسپائرل/g, ' spiral binding '],
-  [/تھیسس\s*بائنڈنگ|تھیسس/g, ' thesis binding '],
-  [/بائنڈنگ/g, ' binding '],
-  [/کورنگ|کور/g, ' covering '],
-  [/فوٹو\s*فریم|فریم/g, ' photo frame '],
-  [/مگ\s*پرنٹنگ|مگ/g, ' mug printing '],
-  [/فلیش\s*اسٹامپ|مہر/g, ' flash stamp '],
-  [/وزٹنگ\s*کارڈ|بزنس\s*کارڈ/g, ' visiting card '],
-  [/ڈبل\s*سائیڈ|دونوں\s*طرف/g, ' double side '],
-  [/سنگل\s*سائیڈ|ایک\s*طرف/g, ' single side '],
-  [/بارکوڈ\s*اسٹینڈی|اسٹینڈی/g, ' barcode standee '],
-  [/پینا\s*فلیکس|پینافلیکس|فلیکس|بینر/g, ' panaflex '],
-  [/گاڑی\s*ٹیکس|وہیکل\s*ٹیکس|ٹیکس/g, ' vehicle tax '],
-  [/آن\s*لائن\s*اپلائی|اپلیکیشن/g, ' online applications '],
-  [/اے\s*تھری|اے\s*3/g, ' a3 '],
-  [/اے\s*فور|اے\s*4/g, ' a4 '],
-  [/اے\s*فائیو|اے\s*5/g, ' a5 '],
-  [/پرنٹ/g, ' print '],
-  [/کارڈ/g, ' card '],
-  [/نوٹ/g, ' note '],
+  // 3. Compound Urdu numbers (hundreds & thousands)
+  ['بارہ\\s*سو', '1200'],
+  ['پندرہ\\s*سو', '1500'],
+  ['گیارہ\\s*سو', '1100'],
+  ['تیرہ\\s*سو', '1300'],
+  ['چودہ\\s*سو', '1400'],
+  ['سولہ\\s*سو', '1600'],
+  ['سترہ\\s*سو', '1700'],
+  ['اٹھارہ\\s*سو', '1800'],
+  ['ایک\\s*ہزار', '1000'],
+  ['دو\\s*ہزار', '2000'],
+  ['تین\\s*ہزار', '3000'],
+  ['پانچ\\s*ہزار', '5000'],
+  ['ایک\\s*سو', '100'],
+  ['دو\\s*سو', '200'],
+  ['تین\\s*سو', '300'],
+  ['چار\\s*سو', '400'],
+  ['پانچ\\s*سو', '500'],
+  ['چھ\\s*سو', '600'],
+  ['سات\\s*سو', '700'],
+  ['آٹھ\\s*سو', '800'],
+  ['نو\\s*سو', '900'],
+
+  // 4. Standalone Urdu numbers
+  ['پچاس', '50'],
+  ['چالیس', '40'],
+  ['پچیس', '25'],
+  ['تیس', '30'],
+  ['بیس', '20'],
+  ['پندرہ', '15'],
+  ['بارہ', '12'],
+  ['گیارہ', '11'],
+  ['ساٹھ', '60'],
+  ['ستر', '70'],
+  ['اسی', '80'],
+  ['نوے', '90'],
+  ['ہزار', '1000'],
+  ['دس', '10'],
+  ['نو', '9'],
+  ['آٹھ', '8'],
+  ['سات', '7'],
+  ['چھ', '6'],
+  ['پانچ', '5'],
+  ['چار', '4'],
+  ['تین', '3'],
+  ['دو', '2'],
+  ['ایک', '1'],
+  ['سو', '100'],
 ];
 
 function normalizeTranscript(raw: string): string {
-  let s = raw.toLowerCase().replace(/,/g, '');
+  let s = raw
+    .toLowerCase()
+    .replace(/,/g, '')
+    .replace(/[۰٠]/g, '0')
+    .replace(/[۱١]/g, '1')
+    .replace(/[۲٢]/g, '2')
+    .replace(/[۳٣]/g, '3')
+    .replace(/[۴٤]/g, '4')
+    .replace(/[۵٥]/g, '5')
+    .replace(/[۶٦]/g, '6')
+    .replace(/[۷٧]/g, '7')
+    .replace(/[۸٨]/g, '8')
+    .replace(/[۹٩]/g, '9');
 
   for (const [pattern, replacement] of URDU_WORD_REPLACEMENTS) {
-    s = s.replace(pattern, replacement);
+    s = replaceUrduWhole(s, pattern, replacement);
   }
 
   s = s.replace(/rs\.?/g, ' rs ').replace(/pkr/g, ' rs ');
