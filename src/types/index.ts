@@ -116,3 +116,17 @@ export interface AuditLogEntry {
   changedFields: string[];
   createdAt: number;
 }
+
+export type OutflowType = 'expense' | 'purchase' | 'maintenance' | 'wage';
+
+export interface OutflowEntry {
+  id: string;
+  type: OutflowType;
+  label: string;
+  amount: number;
+  deviceId: string;
+  deviceName: string;
+  userId: string;
+  username: string;
+  createdAt: number;
+}

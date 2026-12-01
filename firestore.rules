@@ -120,5 +120,24 @@ service cloud.firestore {
         request.resource.data.before is map;
       allow update, delete: if false;
     }
+
+    // Shop outflows: Expenses, Purchases, Machine Maintenance, and Wages
+    match /outflows/{entryId} {
+      allow read: if isActiveUser();
+      allow create: if isActiveUser() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.type in ['expense', 'purchase', 'maintenance', 'wage'] &&
+        request.resource.data.label is string &&
+        request.resource.data.label.size() > 0 &&
+        request.resource.data.amount is number &&
+        request.resource.data.amount > 0;
+      allow update: if isActiveUser() &&
+        request.resource.data.type in ['expense', 'purchase', 'maintenance', 'wage'] &&
+        request.resource.data.label is string &&
+        request.resource.data.label.size() > 0 &&
+        request.resource.data.amount is number &&
+        request.resource.data.amount > 0;
+      allow delete: if isActiveUser();
+    }
   }
 }

@@ -32,10 +32,10 @@
 - **Device Tagging:** On first sign-in on any new browser or phone, the device registers a human-readable name (e.g., `Counter PC`, `Reception Mobile`, `Owner Phone`) alongside detected OS/browser metadata.
 - Every logged sale automatically records `deviceId`, `deviceName`, and `username`.
 
-### 3. Ultra-Fast Counter Entry & Voice Logging
-- **🎤 Instant Voice-to-Entry (`< 5ms` Local Parsing, Urdu + EN):** Tap **Voice**, speak naturally in **Urdu + EN** (`ur-PK` default) or switch to **EN Only** (`en-PK`) — e.g., *"color print quantity 5 discounted price 200"*, *"rangin print paanch"*, *"panaflex barah sau easypaisa"* — and tap **Done & Fill**. Uses the browser's `Web Speech API` plus a zero-latency local parser (`src/lib/voiceParser.ts`) that normalizes mixed Urdu & English transcripts into clean English/Romanized form text, matches close or slightly misheard words phonetically/fuzzily to services, and auto-fills quantity, rate, discount, and payment mode.
-- **⚡ `1-Tap` Express Mode:** Toggle `1-Tap` ON to log frequent fixed-rate services (`Qty 1`) immediately in a single tap.
-- **🔁 Repeat Last & Quick Qty Pills:** 1-tap **Repeat Last** bar for consecutive identical orders, usage-ranked compact horizontal quick-services strip, and `×2 / ×5 / ×10 / ×20 / ×50` quantity presets.
+### 3. Minimal 1-Tap Entry, Full Voice Entry & Outflow Tabs
+- **⚡ Minimal `1-Tap` Default Screen:** Opens directly on a distraction-free **1-Tap Sale** card — enter **Amount** first, optionally pick/type a **Service** (defaults to `General Sale`), choose Cash/Online, and tap **Save Sale** (no voice clutter).
+- **🎤 Separate Full Entry (`< 5ms` Local Voice Parsing, Urdu + EN):** Switch to **Full Entry** whenever you want **Voice** (`Urdu + EN` / `EN Only`), Repeat Last, popular service chips, custom quantities, discounts, or notes.
+- **🧾 Shop Outflow Tabs (`Expenses`, `Purchases`, `Machine Maintenance`, `Wages`):** Dedicated minimal tabs for daily Expenses (description + amount), Purchases (item + amount), Machine Maintenance (work + amount), and Staff Wages (person name + wage).
 - **Smart Service Autocomplete + Custom Entry:** Pre-seeded with **48 Naeem Documentation services across 7 categories** (Photocopy, Color & Inkjet, Plotter, Legal/Stamp Papers, Identity & CV, Finishing & Binding, Framing & Custom Items) plus custom free-text entry.
 - **Fully Editable Rates & Optional Discounts:** Unit rates auto-fill (`unitPrice × qty`, default `qty = 1`) and stay **editable on every service**, with collapsible `+ Discount / Note` and direct 1-click **Save Sale** (plus PC shortcuts: `/` to focus search, `Enter` to save).
 

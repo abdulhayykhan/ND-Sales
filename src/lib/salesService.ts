@@ -25,6 +25,8 @@ import {
   AuditLogEntry,
   DeviceRecord,
   DeviceStatus,
+  OutflowEntry,
+  OutflowType,
   SaleDraft,
   SaleEntry,
   SaleSnapshot,
@@ -663,4 +665,80 @@ export async function updateUserActive(uid: string, active: boolean): Promise<vo
 export async function updateUserRole(uid: string, role: UserRole): Promise<void> {
   const firestore = requireDb();
   await updateDoc(doc(firestore, 'users', uid), { role });
+}
+
+export function subscribeOutflowsRange(
+  startMs: number,
+  endMs: number,
+  onChange: (entries: OutflowEntry[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const firestore = requireDb();
+  const q = query(
+    collection(firestore, 'outflows'),
+    where('createdAt', '>=', Timestamp.fromMillis(startMs)),
+    where('createdAt', '<=', Timestamp.fromMillis(endMs)),
+    orderBy('createdAt', 'desc'),
+    limit(1500)
+  );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: OutflowEntry[] = snap.docs.map((docSnap) => {
+        const d = docSnap.data({ serverTimestamps: 'estimate' });
+        const rawType = String(d.type || 'expense');
+        const type: OutflowType =
+          rawType === 'purchase' || rawType === 'maintenance' || rawType === 'wage'
+            ? rawType
+            : 'expense';
+        return {
+          id: docSnap.id,
+          type,
+          label: String(d.label || ''),
+          amount: Number(d.amount || 0),
+          deviceId: String(d.deviceId || ''),
+          deviceName: String(d.deviceName || 'Unknown Device'),
+          userId: String(d.userId || ''),
+          username: String(d.username || 'staff'),
+          createdAt: toMillis(d.createdAt),
+        };
+      });
+      onChange(list);
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export async function createOutflowEntry(
+  entry: {
+    type: OutflowType;
+    label: string;
+    amount: number;
+  },
+  context: {
+    deviceId: string;
+    deviceName: string;
+    userId: string;
+    username: string;
+  }
+): Promise<string> {
+  const firestore = requireDb();
+  const ref = await addDoc(collection(firestore, 'outflows'), {
+    type: entry.type,
+    label: entry.label.trim(),
+    amount: Number(entry.amount),
+    deviceId: context.deviceId,
+    deviceName: context.deviceName,
+    userId: context.userId,
+    username: context.username,
+    createdAt: serverTimestamp(),
+  });
+  void touchDeviceHeartbeat(context.deviceId).catch(() => {});
+  return ref.id;
+}
+
+export async function deleteOutflowEntry(entryId: string): Promise<void> {
+  const firestore = requireDb();
+  await deleteDoc(doc(firestore, 'outflows', entryId));
 }

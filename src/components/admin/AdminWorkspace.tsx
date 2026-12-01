@@ -5,10 +5,15 @@ import {
   Laptop,
   ListOrdered,
   MoreHorizontal,
-  PlusCircle,
+  Receipt,
+  ShoppingBag,
+  Sparkles,
   Tag,
+  UserCheck,
   Users,
+  Wrench,
   X,
+  Zap,
 } from 'lucide-react';
 import { DEFAULT_SERVICES } from '../../data/defaultServices';
 import { useAuth } from '../../context/AuthContext';
@@ -17,6 +22,7 @@ import {
   subscribeAllDevices,
   subscribeAllUsers,
   subscribeAuditLogsRange,
+  subscribeOutflowsRange,
   subscribeSalesRange,
   subscribeServices,
 } from '../../lib/salesService';
@@ -24,9 +30,12 @@ import {
   AppUser,
   AuditLogEntry,
   DeviceRecord,
+  OutflowEntry,
   SaleEntry,
   ServiceItem,
 } from '../../types';
+import { OutflowTabView } from '../outflows/OutflowTabView';
+import { OneTapSaleForm } from '../sales/OneTapSaleForm';
 import { QuickSaleForm } from '../sales/QuickSaleForm';
 import { SalesLogsView } from '../sales/SalesLogsView';
 import { AdminAnalytics } from './AdminAnalytics';
@@ -36,9 +45,14 @@ import { ServicesCatalogManager } from './ServicesCatalogManager';
 import { StaffManager } from './StaffManager';
 
 type AdminTab =
-  | 'analytics'
   | 'entry'
+  | 'full-entry'
+  | 'analytics'
   | 'logs'
+  | 'expenses'
+  | 'purchases'
+  | 'maintenance'
+  | 'wages'
   | 'activity'
   | 'devices'
   | 'services'
@@ -50,9 +64,14 @@ interface AdminWorkspaceProps {
 }
 
 const TABS: { id: AdminTab; label: string; icon: React.FC<{ className?: string }> }[] = [
+  { id: 'entry', label: '1-Tap', icon: Zap },
+  { id: 'full-entry', label: 'Full Entry', icon: Sparkles },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
-  { id: 'entry', label: 'Quick Sale', icon: PlusCircle },
   { id: 'logs', label: 'Sales Logs', icon: ListOrdered },
+  { id: 'expenses', label: 'Expenses', icon: Receipt },
+  { id: 'purchases', label: 'Purchases', icon: ShoppingBag },
+  { id: 'maintenance', label: 'Maintenance', icon: Wrench },
+  { id: 'wages', label: 'Wages', icon: UserCheck },
   { id: 'activity', label: 'Activity', icon: History },
   { id: 'devices', label: 'Devices', icon: Laptop },
   { id: 'services', label: 'Rates', icon: Tag },
@@ -64,7 +83,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   onError,
 }) => {
   const { user, device, deviceId } = useAuth();
-  const [tab, setTab] = useState<AdminTab>('analytics');
+  const [tab, setTab] = useState<AdminTab>('entry');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
 
   const [services, setServices] = useState<ServiceItem[]>(DEFAULT_SERVICES);
@@ -77,6 +96,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
   const [sales, setSales] = useState<SaleEntry[]>([]);
   const [loadingSales, setLoadingSales] = useState(true);
+
+  const [outflows, setOutflows] = useState<OutflowEntry[]>([]);
+  const [loadingOutflows, setLoadingOutflows] = useState(true);
 
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [loadingAudit, setLoadingAudit] = useState(true);
@@ -114,6 +136,20 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
       }
     );
 
+    setLoadingOutflows(true);
+    const unsubOutflows = subscribeOutflowsRange(
+      startMs,
+      endMs,
+      (list) => {
+        setOutflows(list);
+        setLoadingOutflows(false);
+      },
+      (err) => {
+        onError(err.message);
+        setLoadingOutflows(false);
+      }
+    );
+
     setLoadingAudit(true);
     const unsubAudit = subscribeAuditLogsRange(
       startMs,
@@ -130,6 +166,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
     return () => {
       unsubSales();
+      unsubOutflows();
       unsubAudit();
     };
   }, [startMs, endMs, onError]);
@@ -146,7 +183,14 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   );
 
   const isMoreTabActive =
-    tab === 'devices' || tab === 'services' || tab === 'staff';
+    tab === 'full-entry' ||
+    tab === 'purchases' ||
+    tab === 'maintenance' ||
+    tab === 'wages' ||
+    tab === 'activity' ||
+    tab === 'devices' ||
+    tab === 'services' ||
+    tab === 'staff';
 
   return (
     <>
@@ -161,7 +205,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={`shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition border ${
+                className={`shrink-0 px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition border ${
                   active
                     ? 'bg-gold text-navy border-gold shadow-glow'
                     : 'bg-[#040d1a] text-dim hover:text-cream border-white/10'
@@ -194,6 +238,26 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
           })}
         </div>
 
+        {tab === 'entry' && (
+          <OneTapSaleForm
+            services={services}
+            onSaved={onSuccess}
+            onError={onError}
+            onOpenFullEntry={() => setTab('full-entry')}
+          />
+        )}
+
+        {tab === 'full-entry' && (
+          <div className="max-w-3xl mx-auto">
+            <QuickSaleForm
+              services={services}
+              recentSales={sales}
+              onSaved={onSuccess}
+              onError={onError}
+            />
+          </div>
+        )}
+
         {tab === 'analytics' && (
           <AdminAnalytics
             sales={sales}
@@ -212,17 +276,6 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
           />
         )}
 
-        {tab === 'entry' && (
-          <div className="max-w-3xl">
-            <QuickSaleForm
-              services={services}
-              recentSales={sales}
-              onSaved={onSuccess}
-              onError={onError}
-            />
-          </div>
-        )}
-
         {tab === 'logs' && (
           <SalesLogsView
             sales={sales}
@@ -239,6 +292,54 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
             canModify={true}
             canExport={true}
             actor={actor}
+            onSuccess={onSuccess}
+            onError={onError}
+          />
+        )}
+
+        {tab === 'expenses' && (
+          <OutflowTabView
+            type="expense"
+            entries={outflows}
+            loading={loadingOutflows}
+            datePreset={datePreset}
+            onDatePresetChange={setDatePreset}
+            onSuccess={onSuccess}
+            onError={onError}
+          />
+        )}
+
+        {tab === 'purchases' && (
+          <OutflowTabView
+            type="purchase"
+            entries={outflows}
+            loading={loadingOutflows}
+            datePreset={datePreset}
+            onDatePresetChange={setDatePreset}
+            onSuccess={onSuccess}
+            onError={onError}
+          />
+        )}
+
+        {tab === 'maintenance' && (
+          <OutflowTabView
+            type="maintenance"
+            entries={outflows}
+            loading={loadingOutflows}
+            datePreset={datePreset}
+            onDatePresetChange={setDatePreset}
+            onSuccess={onSuccess}
+            onError={onError}
+          />
+        )}
+
+        {tab === 'wages' && (
+          <OutflowTabView
+            type="wage"
+            entries={outflows}
+            loading={loadingOutflows}
+            datePreset={datePreset}
+            onDatePresetChange={setDatePreset}
             onSuccess={onSuccess}
             onError={onError}
           />
@@ -287,19 +388,19 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
         )}
       </div>
 
-      {/* Mobile "More" Drawer for Devices / Rates / Staff */}
+      {/* Mobile "More" Drawer */}
       {mobileMoreOpen && (
         <div
           className="sm:hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end"
           onClick={() => setMobileMoreOpen(false)}
         >
           <div
-            className="w-full glass-card rounded-t-2xl p-4 pb-6 space-y-2 border-t border-gold/30"
+            className="w-full max-h-[82vh] overflow-y-auto glass-card rounded-t-2xl p-4 pb-6 space-y-2 border-t border-gold/30"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-2 border-b border-white/10">
               <span className="text-xs font-bold uppercase tracking-wider text-gold">
-                Manage Counter & Settings
+                All Sections & Settings
               </span>
               <button
                 type="button"
@@ -311,6 +412,36 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
             </div>
             {(
               [
+                {
+                  id: 'full-entry',
+                  label: 'Full Entry (Voice / Qty / Discount)',
+                  desc: 'Complete sale log with Voice & catalog chips',
+                  icon: Sparkles,
+                },
+                {
+                  id: 'purchases',
+                  label: 'Purchases',
+                  desc: 'Item purchase aur amount',
+                  icon: ShoppingBag,
+                },
+                {
+                  id: 'maintenance',
+                  label: 'Machine Maintenance',
+                  desc: 'Kia kaam hua aur amount',
+                  icon: Wrench,
+                },
+                {
+                  id: 'wages',
+                  label: 'Wages',
+                  desc: 'Bande ka name aur wage',
+                  icon: UserCheck,
+                },
+                {
+                  id: 'activity',
+                  label: `Activity Audit (${auditLogs.length})`,
+                  desc: 'Edit / delete before & after history',
+                  icon: History,
+                },
                 {
                   id: 'devices',
                   label: `Connected Devices (${devices.length})`,
@@ -340,7 +471,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                     setTab(item.id);
                     setMobileMoreOpen(false);
                   }}
-                  className={`w-full p-3.5 rounded-xl border flex items-center gap-3 text-left transition ${
+                  className={`w-full p-3 rounded-xl border flex items-center gap-3 text-left transition ${
                     tab === item.id
                       ? 'bg-gold/15 border-gold/40 text-cream'
                       : 'bg-[#040d1a] border-white/10 text-cream/90'
@@ -362,10 +493,10 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
       <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-white/10 bg-[#05101f]/95 backdrop-blur-xl pb-safe">
         <div className="grid grid-cols-5 px-1.5 pt-1.5 gap-1">
           {[
+            { id: 'entry' as const, label: '1-Tap', icon: Zap },
             { id: 'analytics' as const, label: 'Stats', icon: BarChart3 },
-            { id: 'entry' as const, label: 'Sale', icon: PlusCircle },
             { id: 'logs' as const, label: 'Logs', icon: ListOrdered },
-            { id: 'activity' as const, label: 'Activity', icon: History },
+            { id: 'expenses' as const, label: 'Expenses', icon: Receipt },
           ].map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -385,11 +516,6 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
               >
                 <Icon className="w-4 h-4" />
                 <span>{item.label}</span>
-                {item.id === 'activity' && auditLogs.length > 0 && (
-                  <span className="absolute top-1 right-2 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-navy font-mono text-[9px] font-bold flex items-center justify-center">
-                    {auditLogs.length > 99 ? '99+' : auditLogs.length}
-                  </span>
-                )}
               </button>
             );
           })}
@@ -397,7 +523,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => setMobileMoreOpen((o) => !o)}
-            className={`py-2 px-1 rounded-xl text-[10px] font-semibold flex flex-col items-center justify-center gap-1 transition ${
+            className={`relative py-2 px-1 rounded-xl text-[10px] font-semibold flex flex-col items-center justify-center gap-1 transition ${
               isMoreTabActive || mobileMoreOpen
                 ? 'bg-gold/15 text-gold border border-gold/30'
                 : 'text-dim hover:text-cream'
@@ -405,6 +531,11 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
           >
             <MoreHorizontal className="w-4 h-4" />
             <span>More</span>
+            {auditLogs.length > 0 && (
+              <span className="absolute top-1 right-2 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-navy font-mono text-[9px] font-bold flex items-center justify-center">
+                {auditLogs.length > 99 ? '99+' : auditLogs.length}
+              </span>
+            )}
           </button>
         </div>
       </nav>
