@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
+  FileSpreadsheet,
   History,
   Laptop,
   ListOrdered,
@@ -41,6 +42,7 @@ import { SalesLogsView } from '../sales/SalesLogsView';
 import { AdminAnalytics } from './AdminAnalytics';
 import { AuditLogsView } from './AuditLogsView';
 import { DevicesManager } from './DevicesManager';
+import { OtherLogsView } from './OtherLogsView';
 import { ServicesCatalogManager } from './ServicesCatalogManager';
 import { StaffManager } from './StaffManager';
 
@@ -49,6 +51,7 @@ type AdminTab =
   | 'full-entry'
   | 'analytics'
   | 'logs'
+  | 'other-logs'
   | 'expenses'
   | 'purchases'
   | 'maintenance'
@@ -68,6 +71,7 @@ const TABS: { id: AdminTab; label: string; icon: React.FC<{ className?: string }
   { id: 'entry', label: '1-Tap', icon: Zap },
   { id: 'full-entry', label: 'Full Entry', icon: Sparkles },
   { id: 'logs', label: 'Sales Logs', icon: ListOrdered },
+  { id: 'other-logs', label: 'Other Logs', icon: FileSpreadsheet },
   { id: 'expenses', label: 'Expenses', icon: Receipt },
   { id: 'purchases', label: 'Purchases', icon: ShoppingBag },
   { id: 'maintenance', label: 'Maintenance', icon: Wrench },
@@ -90,7 +94,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   const [devices, setDevices] = useState<DeviceRecord[]>([]);
   const [users, setUsers] = useState<AppUser[]>([]);
 
-  const [datePreset, setDatePreset] = useState<DatePreset>('7d');
+  const [datePreset, setDatePreset] = useState<DatePreset>('today');
   const [customStart, setCustomStart] = useState(() => toDateInputValue(new Date()));
   const [customEnd, setCustomEnd] = useState(() => toDateInputValue(new Date()));
 
@@ -184,6 +188,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
   const isMoreTabActive =
     tab === 'full-entry' ||
+    tab === 'other-logs' ||
     tab === 'purchases' ||
     tab === 'maintenance' ||
     tab === 'wages' ||
@@ -293,6 +298,24 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
             canModify={true}
             canExport={true}
             actor={actor}
+            onSuccess={onSuccess}
+            onError={onError}
+          />
+        )}
+
+        {tab === 'other-logs' && (
+          <OtherLogsView
+            entries={outflows}
+            loading={loadingOutflows}
+            devices={devices}
+            datePreset={datePreset}
+            customStart={customStart}
+            customEnd={customEnd}
+            onDatePresetChange={setDatePreset}
+            onCustomDateChange={(s, e) => {
+              setCustomStart(s);
+              setCustomEnd(e);
+            }}
             onSuccess={onSuccess}
             onError={onError}
           />
@@ -418,6 +441,12 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                   label: 'Full Entry (Voice / Qty / Discount)',
                   desc: 'Complete sale log with Voice & catalog chips',
                   icon: Sparkles,
+                },
+                {
+                  id: 'other-logs',
+                  label: 'Other Logs (Outflows)',
+                  desc: 'Expenses, Purchases, Maintenance & Wages logs',
+                  icon: FileSpreadsheet,
                 },
                 {
                   id: 'purchases',
