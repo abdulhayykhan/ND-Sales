@@ -14,7 +14,6 @@ import {
   Square,
   Tag,
   X,
-  Zap,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { formatPKR } from '../../lib/format';
@@ -90,7 +89,6 @@ const QUICK_POPULAR_IDS = [
 ];
 
 const QUICK_QTY_PRESETS = [2, 5, 10, 20, 50];
-const EXPRESS_MODE_KEY = 'nd_sales_express_mode';
 const VOICE_LANG_KEY = 'nd_sales_voice_lang';
 type VoiceLang = 'ur-PK' | 'en-PK';
 
@@ -104,13 +102,6 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
   const serviceInputRef = useRef<HTMLInputElement>(null);
   const rateInputRef = useRef<HTMLInputElement>(null);
 
-  const [expressMode, setExpressMode] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(EXPRESS_MODE_KEY) === 'true';
-    } catch {
-      return false;
-    }
-  });
   const [extrasOpen, setExtrasOpen] = useState(false);
   const [lastLoggedDraft, setLastLoggedDraft] = useState<SaleDraft | null>(null);
 
@@ -215,18 +206,6 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
       recognitionRef.current?.abort();
     };
   }, []);
-
-  const toggleExpressMode = () => {
-    setExpressMode((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(EXPRESS_MODE_KEY, String(next));
-      } catch {
-        // Ignore storage restrictions
-      }
-      return next;
-    });
-  };
 
   const applyParsedVoice = useCallback(
     (transcript: string) => {
@@ -485,23 +464,6 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
   };
 
   const handlePopularTap = (srv: ServiceItem) => {
-    if (expressMode && !srv.isVariablePrice && srv.unitPrice > 0) {
-      const draft: SaleDraft = {
-        serviceName: srv.name,
-        serviceId: srv.id,
-        category: srv.category,
-        isCustom: false,
-        qty: 1,
-        unitPrice: srv.unitPrice,
-        calculatedPrice: srv.unitPrice,
-        finalPrice: srv.unitPrice,
-        discountAmount: 0,
-        paymentMode,
-        note: '',
-      };
-      void submitDraft(draft, '⚡ Express Saved');
-      return;
-    }
     selectCatalogService(srv);
   };
 
@@ -629,20 +591,6 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={toggleExpressMode}
-            title="On karne par Frequent Service tap karte hi 1-tap mein save ho jati hai"
-            className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1 transition ${
-              expressMode
-                ? 'bg-gold/20 border-gold text-gold2 shadow-glow'
-                : 'bg-[#040d1a] border-white/15 text-dim hover:text-cream'
-            }`}
-          >
-            <Zap className={`w-3.5 h-3.5 ${expressMode ? 'text-gold fill-gold' : ''}`} />
-            <span>1-Tap</span>
-          </button>
-
           {serviceInput && (
             <button
               type="button"
@@ -762,7 +710,7 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
       {popularServices.length > 0 && !selectedService && !serviceInput && !isListening && (
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           <span className="text-[10px] uppercase tracking-wider text-dim font-semibold shrink-0 pr-0.5">
-            {expressMode ? '⚡' : 'Quick:'}
+            Quick:
           </span>
           {popularServices.map((srv) => (
             <button
@@ -770,15 +718,8 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
               type="button"
               disabled={submitting}
               onClick={() => handlePopularTap(srv)}
-              className={`shrink-0 h-8 text-xs px-2.5 rounded-lg active:scale-95 border transition flex items-center gap-1.5 ${
-                expressMode && !srv.isVariablePrice && srv.unitPrice > 0
-                  ? 'bg-gold/10 hover:bg-gold/20 border-gold/35 text-cream'
-                  : 'bg-[#040d1a] hover:bg-gold/15 border-white/10 hover:border-gold/40 text-cream/90'
-              }`}
+              className="shrink-0 h-8 text-xs px-2.5 rounded-lg active:scale-95 border transition flex items-center gap-1.5 bg-[#040d1a] hover:bg-gold/15 border-white/10 hover:border-gold/40 text-cream/90"
             >
-              {expressMode && !srv.isVariablePrice && srv.unitPrice > 0 && (
-                <Zap className="w-3 h-3 text-gold shrink-0" />
-              )}
               <span className="whitespace-nowrap">{srv.name}</span>
               <span className="text-[11px] font-mono text-gold">
                 {srv.isVariablePrice ? 'Manual' : `${srv.unitPrice}${srv.isEditableDefault ? '+' : ''}`}

@@ -2,6 +2,9 @@ import { SaleEntry } from '../types';
 
 export function formatPKR(amount: number): string {
   const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
+  if (safe < 0) {
+    return `-Rs. ${Math.abs(safe).toLocaleString('en-PK')}`;
+  }
   return `Rs. ${safe.toLocaleString('en-PK')}`;
 }
 

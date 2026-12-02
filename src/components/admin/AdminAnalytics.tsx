@@ -14,22 +14,28 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  ArrowDownRight,
   Banknote,
   Calendar,
   CreditCard,
   History,
   Laptop,
   Percent,
+  Receipt,
   ShoppingBag,
   Smartphone,
   Tablet,
   TrendingUp,
+  UserCheck,
+  Wallet,
+  Wrench,
 } from 'lucide-react';
 import { DatePreset, formatDateTime, formatPKR, formatShortDate } from '../../lib/format';
-import { AuditLogEntry, DeviceRecord, SaleEntry } from '../../types';
+import { AuditLogEntry, DeviceRecord, OutflowEntry, SaleEntry } from '../../types';
 
 interface AdminAnalyticsProps {
   sales: SaleEntry[];
+  outflows?: OutflowEntry[];
   devices: DeviceRecord[];
   auditLogs: AuditLogEntry[];
   loading: boolean;
@@ -63,6 +69,7 @@ const DATE_PRESETS: { value: DatePreset; label: string }[] = [
 
 export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({
   sales,
+  outflows = [],
   devices,
   auditLogs,
   loading,
@@ -74,25 +81,66 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({
   onOpenActivity,
 }) => {
   const kpis = useMemo(() => {
-    let totalRevenue = 0;
+    let totalSales = 0;
     let cashRevenue = 0;
     let onlineRevenue = 0;
     let totalDiscount = 0;
     let totalQty = 0;
 
     for (const s of sales) {
-      totalRevenue += s.finalPrice;
+      totalSales += s.finalPrice;
       totalDiscount += s.discountAmount;
       totalQty += s.qty;
       if (s.paymentMode === 'cash') cashRevenue += s.finalPrice;
       else onlineRevenue += s.finalPrice;
     }
 
-    const avgOrder = sales.length > 0 ? Math.round(totalRevenue / sales.length) : 0;
+    let totalExpenses = 0;
+    let expenseCount = 0;
+    let totalPurchases = 0;
+    let purchaseCount = 0;
+    let totalMaintenance = 0;
+    let maintenanceCount = 0;
+    let totalWages = 0;
+    let wageCount = 0;
+
+    for (const o of outflows) {
+      if (o.type === 'expense') {
+        totalExpenses += o.amount;
+        expenseCount++;
+      } else if (o.type === 'purchase') {
+        totalPurchases += o.amount;
+        purchaseCount++;
+      } else if (o.type === 'maintenance') {
+        totalMaintenance += o.amount;
+        maintenanceCount++;
+      } else if (o.type === 'wage') {
+        totalWages += o.amount;
+        wageCount++;
+      }
+    }
+
+    const totalOutflows =
+      totalExpenses + totalPurchases + totalMaintenance + totalWages;
+    const totalRevenue = totalSales - totalOutflows;
+    const netMarginPct =
+      totalSales > 0 ? Math.round((totalRevenue / totalSales) * 100) : 0;
+    const avgOrder = sales.length > 0 ? Math.round(totalSales / sales.length) : 0;
     const activeDevices = devices.filter((d) => d.status === 'active').length;
 
     return {
       totalRevenue,
+      totalSales,
+      totalExpenses,
+      expenseCount,
+      totalPurchases,
+      purchaseCount,
+      totalMaintenance,
+      maintenanceCount,
+      totalWages,
+      wageCount,
+      totalOutflows,
+      netMarginPct,
       cashRevenue,
       onlineRevenue,
       totalDiscount,
@@ -101,7 +149,7 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({
       avgOrder,
       activeDevices,
     };
-  }, [sales, devices]);
+  }, [sales, outflows, devices]);
 
   // Trend chart: hourly when Today/Yesterday, daily otherwise
   const trendData = useMemo(() => {
@@ -341,19 +389,91 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({
         </div>
       )}
 
-      {/* KPI Cards */}
+      {/* Financial Summary KPIs: Net Revenue + Gross Sales + All 4 Outflows */}
       <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
-        <div className="glass-card rounded-2xl p-4 border-gold/20">
+        <div
+          className={`glass-card rounded-2xl p-4 ${
+            kpis.totalRevenue >= 0 ? 'border-emerald-500/30' : 'border-red-500/35'
+          }`}
+        >
           <div className="flex items-center justify-between text-dim text-xs mb-1.5">
             <span>Total Revenue</span>
+            <Wallet
+              className={`w-4 h-4 ${
+                kpis.totalRevenue >= 0 ? 'text-emerald-400' : 'text-red-400'
+              }`}
+            />
+          </div>
+          <p
+            className={`text-xl sm:text-2xl font-mono font-bold ${
+              kpis.totalRevenue >= 0 ? 'text-emerald-300' : 'text-red-300'
+            }`}
+          >
+            {loading ? '...' : formatPKR(kpis.totalRevenue)}
+          </p>
+          <p className="text-[11px] text-dim mt-1">
+            Net after outflows ({kpis.netMarginPct}%)
+          </p>
+        </div>
+
+        <div className="glass-card rounded-2xl p-4 border-gold/25">
+          <div className="flex items-center justify-between text-dim text-xs mb-1.5">
+            <span>Total Sales</span>
             <TrendingUp className="w-4 h-4 text-gold" />
           </div>
           <p className="text-xl sm:text-2xl font-mono font-bold text-gold">
-            {loading ? '...' : formatPKR(kpis.totalRevenue)}
+            {loading ? '...' : formatPKR(kpis.totalSales)}
           </p>
           <p className="text-[11px] text-dim mt-1">{kpis.totalOrders} entries</p>
         </div>
 
+        <div className="glass-card rounded-2xl p-4">
+          <div className="flex items-center justify-between text-dim text-xs mb-1.5">
+            <span>Total Expenses</span>
+            <Receipt className="w-4 h-4 text-rose-400" />
+          </div>
+          <p className="text-lg sm:text-xl font-mono font-bold text-rose-300">
+            {loading ? '...' : formatPKR(kpis.totalExpenses)}
+          </p>
+          <p className="text-[11px] text-dim mt-1">{kpis.expenseCount} records</p>
+        </div>
+
+        <div className="glass-card rounded-2xl p-4">
+          <div className="flex items-center justify-between text-dim text-xs mb-1.5">
+            <span>Total Purchases</span>
+            <ShoppingBag className="w-4 h-4 text-amber-400" />
+          </div>
+          <p className="text-lg sm:text-xl font-mono font-bold text-amber-300">
+            {loading ? '...' : formatPKR(kpis.totalPurchases)}
+          </p>
+          <p className="text-[11px] text-dim mt-1">{kpis.purchaseCount} records</p>
+        </div>
+
+        <div className="glass-card rounded-2xl p-4">
+          <div className="flex items-center justify-between text-dim text-xs mb-1.5">
+            <span>Maintenance</span>
+            <Wrench className="w-4 h-4 text-orange-400" />
+          </div>
+          <p className="text-lg sm:text-xl font-mono font-bold text-orange-300">
+            {loading ? '...' : formatPKR(kpis.totalMaintenance)}
+          </p>
+          <p className="text-[11px] text-dim mt-1">{kpis.maintenanceCount} records</p>
+        </div>
+
+        <div className="glass-card rounded-2xl p-4">
+          <div className="flex items-center justify-between text-dim text-xs mb-1.5">
+            <span>Total Wages</span>
+            <UserCheck className="w-4 h-4 text-purple-400" />
+          </div>
+          <p className="text-lg sm:text-xl font-mono font-bold text-purple-300">
+            {loading ? '...' : formatPKR(kpis.totalWages)}
+          </p>
+          <p className="text-[11px] text-dim mt-1">{kpis.wageCount} records</p>
+        </div>
+      </div>
+
+      {/* Operational KPIs + Net Revenue Equation Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="glass-card rounded-2xl p-4">
           <div className="flex items-center justify-between text-dim text-xs mb-1.5">
             <span>Cash Sales</span>
@@ -363,8 +483,8 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({
             {formatPKR(kpis.cashRevenue)}
           </p>
           <p className="text-[11px] text-dim mt-1">
-            {kpis.totalRevenue > 0
-              ? `${Math.round((kpis.cashRevenue / kpis.totalRevenue) * 100)}% of total`
+            {kpis.totalSales > 0
+              ? `${Math.round((kpis.cashRevenue / kpis.totalSales) * 100)}% of sales`
               : '0%'}
           </p>
         </div>
@@ -378,8 +498,8 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({
             {formatPKR(kpis.onlineRevenue)}
           </p>
           <p className="text-[11px] text-dim mt-1">
-            {kpis.totalRevenue > 0
-              ? `${Math.round((kpis.onlineRevenue / kpis.totalRevenue) * 100)}% of total`
+            {kpis.totalSales > 0
+              ? `${Math.round((kpis.onlineRevenue / kpis.totalSales) * 100)}% of sales`
               : '0%'}
           </p>
         </div>
@@ -387,7 +507,7 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({
         <div className="glass-card rounded-2xl p-4">
           <div className="flex items-center justify-between text-dim text-xs mb-1.5">
             <span>Avg Sale / Entry</span>
-            <ShoppingBag className="w-4 h-4 text-purple-400" />
+            <TrendingUp className="w-4 h-4 text-purple-400" />
           </div>
           <p className="text-lg sm:text-xl font-mono font-bold text-cream">
             {formatPKR(kpis.avgOrder)}
@@ -406,7 +526,7 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({
           <p className="text-[11px] text-dim mt-1">Concessions</p>
         </div>
 
-        <div className="glass-card rounded-2xl p-4">
+        <div className="glass-card rounded-2xl p-4 col-span-2 lg:col-span-1">
           <div className="flex items-center justify-between text-dim text-xs mb-1.5">
             <span>Active Devices</span>
             <Laptop className="w-4 h-4 text-gold" />
@@ -417,6 +537,70 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({
           <p className="text-[11px] text-dim mt-1">
             {devices.length} registered
           </p>
+        </div>
+      </div>
+
+      {/* Sales vs Outflows Cashflow Breakdown */}
+      <div className="glass-card rounded-2xl p-4 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-cream flex items-center gap-2">
+              <ArrowDownRight className="w-4 h-4 text-gold" /> Net Revenue Breakdown
+            </h3>
+            <p className="text-xs text-dim">
+              Total Sales ({formatPKR(kpis.totalSales)}) − Total Outflows ({formatPKR(kpis.totalOutflows)}) ={' '}
+              <span
+                className={`font-mono font-bold ${
+                  kpis.totalRevenue >= 0 ? 'text-emerald-300' : 'text-red-300'
+                }`}
+              >
+                {formatPKR(kpis.totalRevenue)}
+              </span>
+            </p>
+          </div>
+          <span className="text-xs font-mono text-dim">
+            Outflows:{' '}
+            <strong className="text-rose-300">
+              {kpis.totalSales > 0
+                ? `${Math.round((kpis.totalOutflows / kpis.totalSales) * 100)}%`
+                : '0%'}
+            </strong>{' '}
+            of sales
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          {[
+            { label: 'Expenses', val: kpis.totalExpenses, color: 'bg-rose-400' },
+            { label: 'Purchases', val: kpis.totalPurchases, color: 'bg-amber-400' },
+            { label: 'Maintenance', val: kpis.totalMaintenance, color: 'bg-orange-400' },
+            { label: 'Wages', val: kpis.totalWages, color: 'bg-purple-400' },
+          ].map((item) => {
+            const pct =
+              kpis.totalOutflows > 0
+                ? Math.round((item.val / kpis.totalOutflows) * 100)
+                : 0;
+            return (
+              <div
+                key={item.label}
+                className="rounded-xl bg-[#040d1a] border border-white/10 p-3 space-y-1.5"
+              >
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-dim">{item.label}</span>
+                  <span className="font-mono text-dim">{pct}%</span>
+                </div>
+                <p className="text-sm font-mono font-bold text-cream">
+                  {formatPKR(item.val)}
+                </p>
+                <div className="h-1.5 w-full bg-white/5 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full ${item.color} rounded-full transition-all duration-500`}
+                    style={{ width: `${Math.max(pct, item.val > 0 ? 5 : 0)}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 

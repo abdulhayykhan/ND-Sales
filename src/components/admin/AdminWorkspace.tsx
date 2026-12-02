@@ -64,9 +64,9 @@ interface AdminWorkspaceProps {
 }
 
 const TABS: { id: AdminTab; label: string; icon: React.FC<{ className?: string }> }[] = [
+  { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'entry', label: '1-Tap', icon: Zap },
   { id: 'full-entry', label: 'Full Entry', icon: Sparkles },
-  { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'logs', label: 'Sales Logs', icon: ListOrdered },
   { id: 'expenses', label: 'Expenses', icon: Receipt },
   { id: 'purchases', label: 'Purchases', icon: ShoppingBag },
@@ -83,7 +83,7 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
   onError,
 }) => {
   const { user, device, deviceId } = useAuth();
-  const [tab, setTab] = useState<AdminTab>('entry');
+  const [tab, setTab] = useState<AdminTab>('analytics');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
 
   const [services, setServices] = useState<ServiceItem[]>(DEFAULT_SERVICES);
@@ -261,9 +261,10 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
         {tab === 'analytics' && (
           <AdminAnalytics
             sales={sales}
+            outflows={outflows}
             devices={devices}
             auditLogs={auditLogs}
-            loading={loadingSales}
+            loading={loadingSales || loadingOutflows}
             datePreset={datePreset}
             customStart={customStart}
             customEnd={customEnd}
@@ -493,8 +494,8 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
       <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-white/10 bg-[#05101f]/95 backdrop-blur-xl pb-safe">
         <div className="grid grid-cols-5 px-1.5 pt-1.5 gap-1">
           {[
-            { id: 'entry' as const, label: '1-Tap', icon: Zap },
             { id: 'analytics' as const, label: 'Stats', icon: BarChart3 },
+            { id: 'entry' as const, label: '1-Tap', icon: Zap },
             { id: 'logs' as const, label: 'Logs', icon: ListOrdered },
             { id: 'expenses' as const, label: 'Expenses', icon: Receipt },
           ].map((item) => {
