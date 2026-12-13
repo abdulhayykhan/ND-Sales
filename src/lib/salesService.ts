@@ -765,12 +765,14 @@ export function subscribeOutflowsRange(
   ownerUserId?: string
 ): () => void {
   const firestore = requireDb();
-  // Non-admin staff may only read their own outflows under the security
-  // rules, so their query must filter by userId. This needs the composite
-  // index in firestore.indexes.json.
+  // Non-admin staff may only read their own non-wage outflows under the
+  // security rules, so their query must filter by userId and by the
+  // readable types for the rules to allow it. Wage entries are Admin-only
+  // to read. This needs the composite index in firestore.indexes.json.
   const constraints = ownerUserId
     ? [
         where('userId', '==', ownerUserId),
+        where('type', 'in', ['expense', 'purchase', 'maintenance']),
         where('createdAt', '>=', Timestamp.fromMillis(startMs)),
         where('createdAt', '<=', Timestamp.fromMillis(endMs)),
         orderBy('createdAt', 'desc'),

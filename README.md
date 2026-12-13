@@ -40,7 +40,7 @@
 - **Fully Editable Rates & Optional Discounts:** Unit rates auto-fill (`unitPrice × qty`, default `qty = 1`) and stay **editable on every service**, with collapsible `+ Discount / Note` and direct 1-click **Save Sale** (plus PC shortcuts: `/` to focus search, `Enter` to save).
 
 ### 4. Audit-Enforced Activity Trail (`firestore.rules`)
-- **Reception Role:** Can log sales and view, search, filter, sort, edit, or delete entries in Sales Logs. Reception reads only their own outflow entries, so the full wage history stays Admin-only, and outflow deletion is Admin-only.
+- **Reception Role:** Can log sales and view, search, filter, sort, edit, or delete entries in Sales Logs. Reception reads only their own non-wage outflow entries. Wage entries are Admin-only to read, including wages reception recorded themselves, though reception can still record a wage for Admin. Outflow deletion is Admin-only.
 - **Enforced Audit Logs (`/auditLogs`):** Every sale carries a `version` counter. An edit must increment the version and, in the same atomic batch, write its audit record at the deterministic ID `auditLogs/{saleId}__v{newVersion}`. A delete must write `auditLogs/{saleId}__delete` in the same batch. The security rules validate that the audit actor matches the signed-in profile and an owned active device, that the `before` snapshot mirrors the sale before the batch, and that the `after` snapshot mirrors the sale after the batch. A sale edit or delete without that matching audit record is rejected by the rules, including direct Firestore calls outside the app. Audit records cannot be updated or deleted.
 - **Honest limit:** This is strong audit enforcement, not absolute tamper-proofing. An Admin, or anyone with Firebase project owner access, can still change data or rules from the Firebase console. There is no paid backend or Cloud Functions layer on the Spark plan.
 - **Owner-Only Visibility:** Only Admin can read `/auditLogs`, visible inside the dedicated **Activity** tab with before/after diffs.
@@ -109,7 +109,7 @@ ND-Sales/
 - `devices/{deviceId}`: per-user registered counters and phones (`name`, `userId`, `username`, `role`, `platform`, `browser`, `deviceType`, `status`, `createdAt`, `lastActiveAt`).
 - `services/{serviceId}`: service catalog and unit pricing (`name`, `category`, `unitPrice`, `isVariablePrice`, `isEditableDefault`, `unitLabel`, `aliases`, `active`, `sortOrder`).
 - `sales/{saleId}`: sales records (`serviceName`, `serviceId`, `category`, `isCustom`, `qty`, `unitPrice`, `calculatedPrice`, `finalPrice`, `discountAmount`, `paymentMode`, `note`, `deviceId`, `deviceName`, `userId`, `username`, `createdAt`, `updatedAt`, `updatedBy`, `version`).
-- `outflows/{entryId}`: shop outflows (`type` as expense, purchase, maintenance, or wage, `label`, `amount`, `deviceId`, `deviceName`, `userId`, `username`, `createdAt`). Admin reads all entries, reception reads only their own, and only Admin can update or delete.
+- `outflows/{entryId}`: shop outflows (`type` as expense, purchase, maintenance, or wage, `label`, `amount`, `deviceId`, `deviceName`, `userId`, `username`, `createdAt`). Admin reads all entries, reception reads only their own non-wage entries (wages are Admin-only to read), and only Admin can update or delete.
 - `auditLogs/{logId}`: immutable edit and delete records with deterministic IDs (`{saleId}__v{version}` for edits, `{saleId}__delete` for deletes), storing `action`, `saleId`, `version`, actor identity and device, `before` and `after` snapshots, `changedFields`, and `createdAt`.
 
 ---
@@ -145,3 +145,9 @@ For full Firebase Spark setup and Vercel deployment instructions, see **[FIREBAS
 ## Author
 
 Built by [Abdul Hayy Khan](https://abdulhayykhan.dev).
+
+## License
+
+Proprietary, all rights reserved. See [LICENSE](./LICENSE). Viewing and
+evaluation only, no use, copying, modification, or redistribution without
+written permission from [Abdul Hayy Khan](https://abdulhayykhan.dev).

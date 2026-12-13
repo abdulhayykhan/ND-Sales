@@ -83,8 +83,15 @@ their sale edits and deletes. Ask staff to refresh the app after deployment.
 ## 9. Wage Visibility and Device Records
 
 - Admin sees all expenses, purchases, maintenance, and wages. Reception
-  staff see only outflow entries they created themselves, and only Admin
-  can delete outflow entries.
+  staff see only their own non-wage outflow entries. Wage entries are
+  Admin-only to read, including wages reception recorded themselves,
+  though reception can still record a wage for Admin. Only Admin can
+  delete outflow entries.
+- Firestore rules tests: run `npm run test:rules` with Java 21 or newer
+  and firebase-tools on PATH. If the emulator returns 503 "Network closed
+  for unknown reason" on its admin endpoints, the emulator internal
+  channel is failing on IPv4-mapped IPv6 sockets. Force IPv4 with
+  `JAVA_TOOL_OPTIONS="-Djava.net.preferIPv4Stack=true" npm run test:rules`.
 - Each device record belongs to one user. On a shared counter browser, each
   staff member gets their own device record with the same device name.
   Revoking one record signs out that user on that browser, not every user.

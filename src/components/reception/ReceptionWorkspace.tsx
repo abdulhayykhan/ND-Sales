@@ -112,8 +112,8 @@ export const ReceptionWorkspace: React.FC<ReceptionWorkspaceProps> = ({
     );
 
     setLoadingOutflows(true);
-    // Reception reads only their own outflows under the security rules,
-    // so the full wage and expense history stays Admin-only.
+    // Reception reads only their own non-wage outflows under the security
+    // rules. Wage entries are Admin-only to read, including their own.
     const unsubOut = subscribeOutflowsRange(
       startMs,
       endMs,

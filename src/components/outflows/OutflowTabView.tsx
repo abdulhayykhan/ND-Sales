@@ -89,6 +89,9 @@ export const OutflowTabView: React.FC<OutflowTabViewProps> = ({
   const { user, device } = useAuth();
   const cfg = OUTFLOW_CONFIG[type];
   const Icon = cfg.icon;
+  // Wage entries are Admin-only to read. Reception can still record a wage,
+  // but the records list and total stay hidden for them.
+  const wageHidden = type === 'wage' && user?.role !== 'admin';
   const labelRef = useRef<HTMLInputElement>(null);
 
   const [label, setLabel] = useState('');
@@ -145,9 +148,13 @@ export const OutflowTabView: React.FC<OutflowTabViewProps> = ({
       setLabel('');
       setAmountInput('');
       onSuccess(
-        outcome.queued
-          ? `${cfg.title}: ${cleanLabel} (${formatPKR(parsedAmount)}) queued offline, sync ho jayegi`
-          : `${cfg.title}: ${cleanLabel} (${formatPKR(parsedAmount)}) saved`
+        wageHidden
+          ? outcome.queued
+            ? `Wage recorded for Admin: ${cleanLabel} (${formatPKR(parsedAmount)}) queued offline, sync ho jayegi`
+            : `Wage recorded for Admin: ${cleanLabel} (${formatPKR(parsedAmount)})`
+          : outcome.queued
+            ? `${cfg.title}: ${cleanLabel} (${formatPKR(parsedAmount)}) queued offline, sync ho jayegi`
+            : `${cfg.title}: ${cleanLabel} (${formatPKR(parsedAmount)}) saved`
       );
       setTimeout(() => labelRef.current?.focus(), 20);
     } catch (err) {
@@ -193,12 +200,14 @@ export const OutflowTabView: React.FC<OutflowTabViewProps> = ({
             </div>
           </div>
 
-          <div className="text-right shrink-0">
-            <p className="text-[10px] uppercase tracking-wider text-dim">Total</p>
-            <p className="text-sm sm:text-base font-mono font-bold text-gold">
-              {formatPKR(totalAmount)}
-            </p>
-          </div>
+          {!wageHidden && (
+            <div className="text-right shrink-0">
+              <p className="text-[10px] uppercase tracking-wider text-dim">Total</p>
+              <p className="text-sm sm:text-base font-mono font-bold text-gold">
+                {formatPKR(totalAmount)}
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
@@ -243,6 +252,16 @@ export const OutflowTabView: React.FC<OutflowTabViewProps> = ({
         </button>
       </form>
 
+      {/* Wage records are Admin-only for reception */}
+      {wageHidden ? (
+        <div className="glass-card rounded-2xl p-4 sm:p-5">
+          <p className="text-xs text-dim text-center py-2">
+            Wage entries sirf Admin ko nazar aati hain. Aap wage record kar
+            sakte hain, wo Admin ke paas save ho jayegi.
+          </p>
+        </div>
+      ) : (
+      <>
       {/* Date Filter & Entries List */}
       <div className="glass-card rounded-2xl p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -315,6 +334,8 @@ export const OutflowTabView: React.FC<OutflowTabViewProps> = ({
           </div>
         )}
       </div>
+      </>
+      )}
     </div>
   );
 };

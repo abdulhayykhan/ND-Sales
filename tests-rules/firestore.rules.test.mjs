@@ -7,12 +7,17 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   Timestamp,
+  collection,
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
+  orderBy,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 
@@ -113,6 +118,11 @@ async function seed() {
       deviceName: 'Counter PC', userId: 'reception1', username: 'reception1',
       createdAt: ts,
     });
+    await setDoc(doc(db, 'outflows', 'expense-own'), {
+      type: 'expense', label: 'Chai', amount: 200, deviceId: 'dev-reception',
+      deviceName: 'Counter PC', userId: 'reception1', username: 'reception1',
+      createdAt: ts,
+    });
   });
 }
 
@@ -201,11 +211,30 @@ test('sale delete without audit is rejected, with audit succeeds', async () => {
   await assertSucceeds(batch.commit());
 });
 
-test('reception reads only own outflows and cannot delete them', async () => {
+test('reception cannot read any wages, reads own non-wage outflows', async () => {
   const db = reception();
-  await assertSucceeds(getDoc(doc(db, 'outflows', 'wage-own')));
+  // Even a wage reception recorded themselves is Admin-only to read.
+  await assertFails(getDoc(doc(db, 'outflows', 'wage-own')));
   await assertFails(getDoc(doc(db, 'outflows', 'wage-admin')));
-  await assertFails(deleteDoc(doc(db, 'outflows', 'wage-own')));
+  await assertSucceeds(getDoc(doc(db, 'outflows', 'expense-own')));
+  await assertFails(deleteDoc(doc(db, 'outflows', 'expense-own')));
+  // The reception list query filters by owner and readable types, which
+  // the rules can prove. Without the type filter it must be rejected.
+  const readable = query(
+    collection(db, 'outflows'),
+    where('userId', '==', 'reception1'),
+    where('type', 'in', ['expense', 'purchase', 'maintenance']),
+    orderBy('createdAt', 'desc')
+  );
+  const snap = await assertSucceeds(getDocs(readable));
+  assert.equal(snap.docs.length, 1);
+  assert.equal(snap.docs[0].id, 'expense-own');
+  const unfiltered = query(
+    collection(db, 'outflows'),
+    where('userId', '==', 'reception1'),
+    orderBy('createdAt', 'desc')
+  );
+  await assertFails(getDocs(unfiltered));
   await assertSucceeds(getDoc(doc(admin(), 'outflows', 'wage-admin')));
   await assertSucceeds(deleteDoc(doc(admin(), 'outflows', 'wage-admin')));
 });

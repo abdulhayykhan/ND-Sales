@@ -429,12 +429,14 @@ service cloud.firestore {
     }
 
     // Shop outflows: expenses, purchases, maintenance, and wages.
-    // Admin reads everything. Non-admin staff read only their own entries,
-    // so reception cannot browse the full wage history. Update and delete
-    // are Admin-only.
+    // Admin reads everything. Non-admin staff read only their own non-wage
+    // entries. Wage entries are Admin-only to read, including wages a
+    // reception user recorded themselves, though reception may still
+    // create them. Update and delete are Admin-only.
     match /outflows/{entryId} {
       allow read: if isAdmin()
-        || (isActiveUser() && resource.data.userId == request.auth.uid);
+        || (isActiveUser() && resource.data.userId == request.auth.uid
+          && resource.data.type != 'wage');
       allow create: if isActiveUser()
         && validOutflowData(request.resource.data)
         && request.resource.data.userId == request.auth.uid
