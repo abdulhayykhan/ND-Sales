@@ -339,7 +339,7 @@ export const DEFAULT_SERVICES: ServiceItem[] = [
   // 6. Finishing & Binding
   {
     id: 'lamination-soft',
-    name: 'Lamination — Soft',
+    name: 'Lamination - Soft',
     category: 'Finishing & Binding',
     unitPrice: 50,
     isVariablePrice: false,
@@ -349,7 +349,7 @@ export const DEFAULT_SERVICES: ServiceItem[] = [
   },
   {
     id: 'lamination-hard',
-    name: 'Lamination — Hard',
+    name: 'Lamination - Hard',
     category: 'Finishing & Binding',
     unitPrice: 100,
     isVariablePrice: false,
@@ -412,7 +412,7 @@ export const DEFAULT_SERVICES: ServiceItem[] = [
   // 7. Custom, Framing & Business
   {
     id: 'photo-frame-a5',
-    name: 'Photo Frame — A5',
+    name: 'Photo Frame - A5',
     category: 'Custom, Framing & Business',
     unitPrice: 500,
     isVariablePrice: false,
@@ -422,7 +422,7 @@ export const DEFAULT_SERVICES: ServiceItem[] = [
   },
   {
     id: 'photo-frame-a4',
-    name: 'Photo Frame — A4',
+    name: 'Photo Frame - A4',
     category: 'Custom, Framing & Business',
     unitPrice: 850,
     isVariablePrice: false,
@@ -432,7 +432,7 @@ export const DEFAULT_SERVICES: ServiceItem[] = [
   },
   {
     id: 'photo-frame-a3',
-    name: 'Photo Frame — A3',
+    name: 'Photo Frame - A3',
     category: 'Custom, Framing & Business',
     unitPrice: 1600,
     isVariablePrice: false,
@@ -462,7 +462,7 @@ export const DEFAULT_SERVICES: ServiceItem[] = [
   },
   {
     id: 'visiting-card-single',
-    name: 'Visiting Card — Single Side (1,000 Pack)',
+    name: 'Visiting Card - Single Side (1,000 Pack)',
     category: 'Custom, Framing & Business',
     unitPrice: 1700,
     isVariablePrice: false,
@@ -473,7 +473,7 @@ export const DEFAULT_SERVICES: ServiceItem[] = [
   },
   {
     id: 'visiting-card-double',
-    name: 'Visiting Card — Double Side (1,000 Pack)',
+    name: 'Visiting Card - Double Side (1,000 Pack)',
     category: 'Custom, Framing & Business',
     unitPrice: 3500,
     isVariablePrice: false,

@@ -15,7 +15,7 @@
 
 ## Overview
 
-**ND-Sales** is a mobile-first **Progressive Web App (PWA)** built for **Naeem Documentation** to digitize counter sales tracking across mobile phones, tablets, and desktop PCs. It pairs a fast counter entry workflow with real-time **Cloud Firestore** synchronization, **device-level accountability**, **database-enforced anti-tampering rules**, and a **visual Admin analytics dashboard** styled in Naeem Documentation's Navy (`#05101f`) and Gold (`#f7a928`) palette.
+**ND-Sales** is a mobile-first **Progressive Web App (PWA)** built for **Naeem Documentation** to digitize counter sales tracking across mobile phones, tablets, and desktop PCs. It pairs a fast counter entry workflow with real-time **Cloud Firestore** synchronization, **device-level accountability**, **Firestore rules that enforce an audit record for every sale edit and delete**, and a **visual Admin analytics dashboard** styled in Naeem Documentation's Navy (`#05101f`) and Gold (`#f7a928`) palette.
 
 ---
 
@@ -33,27 +33,31 @@
 - Every logged sale automatically records `deviceId`, `deviceName`, and `username`.
 
 ### 3. Minimal 1-Tap Entry, Full Voice Entry & Outflow Tabs
-- **⚡ Minimal `1-Tap` Default Screen:** Opens directly on a distraction-free **1-Tap Sale** card — enter **Amount** first, optionally pick/type a **Service** (defaults to `General Sale`), choose Cash/Online, and tap **Save Sale** (no voice clutter).
-- **🎤 Separate Full Entry (`< 5ms` Local Voice Parsing, Urdu + EN):** Switch to **Full Entry** whenever you want **Voice** (`Urdu + EN` / `EN Only`), Repeat Last, popular service chips, custom quantities, discounts, or notes.
+- **⚡ Minimal `1-Tap` Default Screen:** Opens directly on a distraction-free **1-Tap Sale** card, enter **Amount** first, optionally pick/type a **Service** (defaults to `General Sale`), choose Cash/Online, and tap **Save Sale** (no voice clutter).
+- **🎤 Separate Full Entry (Local Voice Parsing, Urdu + EN):** Switch to **Full Entry** whenever you want **Voice** (`Urdu + EN` / `EN Only`), Repeat Last, popular service chips, custom quantities, discounts, or notes.
 - **🧾 Shop Outflow Tabs (`Expenses`, `Purchases`, `Machine Maintenance`, `Wages`):** Dedicated minimal tabs for daily Expenses (description + amount), Purchases (item + amount), Machine Maintenance (work + amount), and Staff Wages (person name + wage).
 - **Smart Service Autocomplete + Custom Entry:** Pre-seeded with **48 Naeem Documentation services across 7 categories** (Photocopy, Color & Inkjet, Plotter, Legal/Stamp Papers, Identity & CV, Finishing & Binding, Framing & Custom Items) plus custom free-text entry.
 - **Fully Editable Rates & Optional Discounts:** Unit rates auto-fill (`unitPrice × qty`, default `qty = 1`) and stay **editable on every service**, with collapsible `+ Discount / Note` and direct 1-click **Save Sale** (plus PC shortcuts: `/` to focus search, `Enter` to save).
 
-### 4. Tamper-Proof Activity & Audit Trail (`firestore.rules`)
-- **Reception Role:** Can log sales and view, search, filter, sort, edit, or delete entries in Sales Logs.
-- **Immutable Audit Logs (`/auditLogs`):** Every edit and deletion automatically records an un-editable, un-deletable audit snapshot in Firestore capturing **who** performed the action (`actorUsername`, `actorRole`), **which device** (`actorDeviceName`), **what was there before** (`before`), **what changed** (`after` + `changedFields`), or **what was deleted**.
-- **Owner-Only Visibility:** Only Admin can read `/auditLogs` — visible inside the dedicated **Activity** tab with before/after diffs.
-- **Real-Time Device Revocation:** Revoking a device in the Admin panel immediately signs that device out via live Firestore snapshot listeners.
+### 4. Audit-Enforced Activity Trail (`firestore.rules`)
+- **Reception Role:** Can log sales and view, search, filter, sort, edit, or delete entries in Sales Logs. Reception reads only their own outflow entries, so the full wage history stays Admin-only, and outflow deletion is Admin-only.
+- **Enforced Audit Logs (`/auditLogs`):** Every sale carries a `version` counter. An edit must increment the version and, in the same atomic batch, write its audit record at the deterministic ID `auditLogs/{saleId}__v{newVersion}`. A delete must write `auditLogs/{saleId}__delete` in the same batch. The security rules validate that the audit actor matches the signed-in profile and an owned active device, that the `before` snapshot mirrors the sale before the batch, and that the `after` snapshot mirrors the sale after the batch. A sale edit or delete without that matching audit record is rejected by the rules, including direct Firestore calls outside the app. Audit records cannot be updated or deleted.
+- **Honest limit:** This is strong audit enforcement, not absolute tamper-proofing. An Admin, or anyone with Firebase project owner access, can still change data or rules from the Firebase console. There is no paid backend or Cloud Functions layer on the Spark plan.
+- **Owner-Only Visibility:** Only Admin can read `/auditLogs`, visible inside the dedicated **Activity** tab with before/after diffs.
+- **Real-Time Device Revocation:** Device records belong to one user each, so a shared counter browser keeps a separate record per staff member and ownership cannot be transferred or hijacked. Revoking a device in the Admin panel immediately signs that device out via live Firestore snapshot listeners.
+- **Strict Document Validation:** Rules validate field sets, types, string lengths, integer quantity, price bounds, price arithmetic, category and payment allowlists, username against the caller profile, device ownership, and server timestamps for sales and outflows.
+- **Account Security:** New passwords must be at least 8 characters. Signed-in users can change their own password after re-entering the current password. See [FIREBASE_SETUP.md](./FIREBASE_SETUP.md) for owner recovery and staff reset limits.
 
 ### 5. Visual Admin Analytics & Management
-- **KPI Overview:** Total Revenue, Cash vs. Online split, Total Orders, Average Sale Value, Total Discounts Given, and Active Devices.
+- **KPI Overview:** Gross sales, cash vs. online split, total orders, average sale value, total discounts given, active devices, each outflow category (expenses, purchases, maintenance, wages), and net amount after outflows.
 - **Interactive Charts (Recharts):**
   - **Hourly / Daily Revenue Trend** (Cash vs. Online area chart)
   - **Category Revenue Share** (Donut chart + breakdown legend)
   - **Top Earning Services** (Horizontal bar chart)
   - **Peak Counter Hours** (Hourly order volume bar chart)
   - **Device-Wise Sales Activity** (Entries, revenue, and last-seen status per device)
-- **Live Management Tabs:** Edit/delete logs + CSV export, rename/revoke connected devices, add/update service rates, and create new staff logins on the Firebase Spark free tier using a secondary Firebase Auth instance.
+- **Live Management Tabs:** Edit/delete logs + CSV export, Admin-only Other Logs for outflows with CSV export, rename/revoke connected devices, add/update service rates, and create new staff logins on the Firebase Spark free tier using a secondary Firebase Auth instance.
+- **Truncation Warnings:** Sales and outflow queries load at most 1500 records and audit queries at most 500 for the selected range. When a limit is hit, the app shows a visible warning that totals, analytics, and CSV exports may under-report, instead of silently presenting partial figures.
 
 ---
 
@@ -66,7 +70,7 @@
 | **Charts** | Recharts |
 | **PWA & Voice** | `vite-plugin-pwa` (Workbox SW + Manifest), Browser `Web Speech API` |
 | **Backend & Auth** | Firebase Authentication + Cloud Firestore (Spark Free Tier) |
-| **Hosting & CI/CD** | Vercel (auto-deployed from GitHub `main`) |
+| **Hosting** | Vercel (auto-deployed from GitHub `main`). No CI pipeline or automated deployment gate is configured yet |
 
 ---
 
@@ -79,14 +83,17 @@ ND-Sales/
 │   ├── components/
 │   │   ├── admin/                 # AdminWorkspace, Analytics, AuditLogsView, Devices, Services, Staff
 │   │   ├── auth/                  # LoginScreen, DeviceSetupModal, FirebaseSetupGuide
-│   │   ├── common/                # Navbar (sync + PWA install), Toast
+│   │   ├── common/                # Navbar (sync, PWA install, change password), Toast, TruncationWarning
 │   │   ├── reception/             # ReceptionWorkspace
-│   │   └── sales/                 # QuickSaleForm, SalesLogsView, Edit/Delete modals
+│   │   ├── outflows/              # Shared outflow entry view (expenses, purchases, maintenance, wages)
+│   │   └── sales/                 # OneTapSaleForm, QuickSaleForm, SalesLogsView, Edit/Delete modals
 │   ├── context/AuthContext.tsx    # Auth persistence, bootstrap flow, device listener
 │   ├── data/defaultServices.ts    # 48 pre-seeded services across 7 categories
 │   ├── lib/                       # firebase.ts, device.ts, format.ts, salesService.ts, voiceParser.ts
 │   └── types/index.ts             # Shared TypeScript interfaces
+├── tests/                         # Node unit tests for write queueing and audit ID helpers
 ├── firebase.json                  # Firestore & Auth CLI configuration
+├── firestore.indexes.json         # Composite index for own-outflow queries
 ├── firestore.rules                # Role-based Firestore security rules
 ├── vercel.json                    # SPA rewrites and PWA cache headers
 ├── vite.config.ts                 # Vite + code splitting + VitePWA config
@@ -97,12 +104,13 @@ ND-Sales/
 
 ## Firestore Data Model
 
-- `meta/bootstrap` — One-time initialization lock ensuring only the initial setup can register the first Admin.
-- `users/{uid}` — Staff profiles (`username`, `displayName`, `role`, `active`, `createdAt`).
-- `devices/{deviceId}` — Registered counters/phones (`name`, `userId`, `username`, `role`, `platform`, `browser`, `deviceType`, `status`, `lastActiveAt`).
-- `services/{serviceId}` — Service catalog and unit pricing (`name`, `category`, `unitPrice`, `isVariablePrice`, `isEditableDefault`, `aliases`, `active`).
-- `sales/{saleId}` — Sales records (`serviceName`, `category`, `isCustom`, `qty`, `unitPrice`, `calculatedPrice`, `finalPrice`, `discountAmount`, `paymentMode`, `note`, `deviceId`, `deviceName`, `userId`, `username`, `createdAt`, `updatedAt`, `updatedBy`).
-- `auditLogs/{logId}` — Immutable edit/delete activity records (`action`, `saleId`, `actorUserId`, `actorUsername`, `actorRole`, `actorDeviceId`, `actorDeviceName`, `before`, `after`, `changedFields`, `createdAt`).
+- `meta/bootstrap`: one-time initialization lock ensuring only the initial setup can register the first Admin. It stores only `initialized: true`, no creator identity.
+- `users/{uid}`: staff profiles (`username`, `displayName`, `role`, `active`, `createdAt`).
+- `devices/{deviceId}`: per-user registered counters and phones (`name`, `userId`, `username`, `role`, `platform`, `browser`, `deviceType`, `status`, `createdAt`, `lastActiveAt`).
+- `services/{serviceId}`: service catalog and unit pricing (`name`, `category`, `unitPrice`, `isVariablePrice`, `isEditableDefault`, `unitLabel`, `aliases`, `active`, `sortOrder`).
+- `sales/{saleId}`: sales records (`serviceName`, `serviceId`, `category`, `isCustom`, `qty`, `unitPrice`, `calculatedPrice`, `finalPrice`, `discountAmount`, `paymentMode`, `note`, `deviceId`, `deviceName`, `userId`, `username`, `createdAt`, `updatedAt`, `updatedBy`, `version`).
+- `outflows/{entryId}`: shop outflows (`type` as expense, purchase, maintenance, or wage, `label`, `amount`, `deviceId`, `deviceName`, `userId`, `username`, `createdAt`). Admin reads all entries, reception reads only their own, and only Admin can update or delete.
+- `auditLogs/{logId}`: immutable edit and delete records with deterministic IDs (`{saleId}__v{version}` for edits, `{saleId}__delete` for deletes), storing `action`, `saleId`, `version`, actor identity and device, `before` and `after` snapshots, `changedFields`, and `createdAt`.
 
 ---
 
@@ -123,8 +131,17 @@ cp .env.example .env
 # 4. Run development server
 npm run dev
 
-# 5. Build for production
+# 5. Run unit tests
+npm test
+
+# 6. Build for production
 npm run build
 ```
 
 For full Firebase Spark setup and Vercel deployment instructions, see **[FIREBASE_SETUP.md](./FIREBASE_SETUP.md)**.
+
+---
+
+## Author
+
+Built by [Abdul Hayy Khan](https://abdulhayykhan.dev).

@@ -3,11 +3,14 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "ND-Sales — Installable PWA Sales Tracker for Naeem Documentation",
+  "description": "ND-Sales - Installable PWA Sales Tracker for Naeem Documentation",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test \"tests/*.test.mjs\"",
+    "typecheck": "tsc --noEmit",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-nd-sales \"node --test tests-rules/firestore.rules.test.mjs\""
   },
   "dependencies": {
     "firebase": "^11.3.1",
@@ -17,6 +20,7 @@
     "recharts": "^2.15.1"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",

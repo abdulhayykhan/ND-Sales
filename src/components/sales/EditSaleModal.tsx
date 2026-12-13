@@ -69,7 +69,7 @@ export const EditSaleModal: React.FC<EditSaleModalProps> = ({
         {
           serviceName,
           category,
-          qty: Math.max(1, qty),
+          qty: Math.max(1, Math.floor(qty) || 1),
           unitPrice: Math.max(0, unitPrice),
           calculatedPrice,
           finalPrice,
@@ -125,7 +125,7 @@ export const EditSaleModal: React.FC<EditSaleModalProps> = ({
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-3 py-2.5 text-sm text-cream outline-none"
               >
-                {[...SERVICE_CATEGORIES, 'Custom'].map((cat) => (
+                {[...SERVICE_CATEGORIES, 'Custom', 'Counter Sale'].map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
                   </option>

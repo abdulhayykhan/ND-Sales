@@ -3,16 +3,40 @@ import { DeviceType } from '../types';
 const DEVICE_ID_KEY = 'nd_sales_device_id';
 const DEVICE_NAME_KEY = 'nd_sales_device_name';
 
+function newDeviceId(): string {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export function getOrCreateDeviceId(): string {
   let existing = localStorage.getItem(DEVICE_ID_KEY);
   if (!existing) {
-    existing =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    existing = newDeviceId();
     localStorage.setItem(DEVICE_ID_KEY, existing);
   }
   return existing;
+}
+
+/**
+ * Device records belong to a single user, so a shared counter browser keeps
+ * a separate device record per signed-in staff member instead of transferring
+ * ownership of one record between users.
+ */
+export function getOrCreateDeviceIdForUser(uid: string): string {
+  const key = `${DEVICE_ID_KEY}_${uid}`;
+  let existing = localStorage.getItem(key);
+  if (!existing) {
+    existing = newDeviceId();
+    localStorage.setItem(key, existing);
+  }
+  return existing;
+}
+
+export function rotateDeviceIdForUser(uid: string): string {
+  const id = newDeviceId();
+  localStorage.setItem(`${DEVICE_ID_KEY}_${uid}`, id);
+  return id;
 }
 
 export function getStoredDeviceName(): string {

@@ -42,7 +42,7 @@ export const FirebaseSetupGuide: React.FC = () => {
         <ol className="space-y-3 text-sm text-cream/90 list-decimal list-inside">
           <li>
             Create a free project on{' '}
-            <span className="text-gold font-medium">console.firebase.google.com</span> (Spark Plan — Rs. 0).
+            <span className="text-gold font-medium">console.firebase.google.com</span> (Spark Plan, Rs. 0).
           </li>
           <li>
             Enable <span className="text-gold font-medium">Authentication → Email/Password</span>.

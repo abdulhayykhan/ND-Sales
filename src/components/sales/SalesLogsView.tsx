@@ -256,7 +256,7 @@ export const SalesLogsView: React.FC<SalesLogsViewProps> = ({
               className="bg-[#040d1a] border border-white/10 rounded-xl px-3 py-2 text-xs text-cream outline-none focus:border-gold"
             >
               <option value="all">All Categories</option>
-              {[...SERVICE_CATEGORIES, 'Custom'].map((c) => (
+              {[...SERVICE_CATEGORIES, 'Custom', 'Counter Sale'].map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>

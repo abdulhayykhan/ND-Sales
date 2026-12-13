@@ -250,7 +250,7 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
           : (parsed.unitPrice || 0) * parsed.qty;
       onSaved(
         `🎤 Filled: ${parsed.serviceName} ×${parsed.qty}${
-          previewTotal > 0 ? ` — ${formatPKR(previewTotal)}` : ''
+          previewTotal > 0 ? `, ${formatPKR(previewTotal)}` : ''
         }`
       );
     },
@@ -427,14 +427,16 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
     if (submitting || !user || !device) return;
     setSubmitting(true);
     try {
-      await createSaleEntry(draft, {
+      const outcome = await createSaleEntry(draft, {
         deviceId: device.id,
         deviceName: device.name,
         userId: user.uid,
         username: user.username,
       });
       setLastLoggedDraft(draft);
-      const msg = `${prefix}: ${draft.serviceName} ×${draft.qty} — ${formatPKR(draft.finalPrice)}`;
+      const msg = outcome.queued
+        ? `Queued offline, sync ho jayegi: ${draft.serviceName} x${draft.qty}, ${formatPKR(draft.finalPrice)}`
+        : `${prefix}: ${draft.serviceName} x${draft.qty}, ${formatPKR(draft.finalPrice)}`;
       resetForm();
       onSaved(msg);
     } catch (err) {
@@ -546,7 +548,7 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
     const effectiveUnit =
       numericUnitPrice > 0
         ? numericUnitPrice
-        : Math.round(effectiveCalculated / safeQty);
+        : effectiveCalculated / safeQty;
 
     const draft: SaleDraft = {
       serviceName: cleanName,
@@ -832,7 +834,7 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
                 ))
               ) : (
                 <div className="px-4 py-3 text-xs text-sky-300">
-                  No preset match —{' '}
+                  No preset match -{' '}
                   <strong className="text-cream">&quot;{serviceInput.trim()}&quot;</strong> custom kaam ke taur par save hoga.
                 </div>
               )}

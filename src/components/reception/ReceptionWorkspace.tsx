@@ -19,12 +19,13 @@ import {
   toDateInputValue,
 } from '../../lib/format';
 import {
-  subscribeAllDevices,
   subscribeOutflowsRange,
+  subscribeOwnDevices,
   subscribeSalesRange,
   subscribeServices,
 } from '../../lib/salesService';
 import { DeviceRecord, OutflowEntry, SaleEntry, ServiceItem } from '../../types';
+import { TruncationWarning } from '../common/TruncationWarning';
 import { OutflowTabView } from '../outflows/OutflowTabView';
 import { OneTapSaleForm } from '../sales/OneTapSaleForm';
 import { QuickSaleForm } from '../sales/QuickSaleForm';
@@ -73,17 +74,21 @@ export const ReceptionWorkspace: React.FC<ReceptionWorkspaceProps> = ({
   const [loadingSales, setLoadingSales] = useState(true);
   const [outflows, setOutflows] = useState<OutflowEntry[]>([]);
   const [loadingOutflows, setLoadingOutflows] = useState(true);
+  const [salesTruncated, setSalesTruncated] = useState(false);
+  const [outflowsTruncated, setOutflowsTruncated] = useState(false);
 
   useEffect(() => {
     const unsubSrv = subscribeServices((list) => {
       if (list.length > 0) setServices(list);
     });
-    const unsubDev = subscribeAllDevices(setDevices);
+    const unsubDev = user
+      ? subscribeOwnDevices(user.uid, setDevices)
+      : () => {};
     return () => {
       unsubSrv();
       unsubDev();
     };
-  }, []);
+  }, [user]);
 
   const { startMs, endMs } = useMemo(
     () => getPresetRange(datePreset, customStart, customEnd),
@@ -95,8 +100,9 @@ export const ReceptionWorkspace: React.FC<ReceptionWorkspaceProps> = ({
     const unsub = subscribeSalesRange(
       startMs,
       endMs,
-      (list) => {
+      (list, truncated) => {
         setSales(list);
+        setSalesTruncated(truncated);
         setLoadingSales(false);
       },
       (err) => {
@@ -106,24 +112,28 @@ export const ReceptionWorkspace: React.FC<ReceptionWorkspaceProps> = ({
     );
 
     setLoadingOutflows(true);
+    // Reception reads only their own outflows under the security rules,
+    // so the full wage and expense history stays Admin-only.
     const unsubOut = subscribeOutflowsRange(
       startMs,
       endMs,
-      (list) => {
+      (list, truncated) => {
         setOutflows(list);
+        setOutflowsTruncated(truncated);
         setLoadingOutflows(false);
       },
       (err) => {
         onError(err.message);
         setLoadingOutflows(false);
-      }
+      },
+      user?.uid
     );
 
     return () => {
       unsub();
       unsubOut();
     };
-  }, [startMs, endMs, onError]);
+  }, [startMs, endMs, onError, user?.uid]);
 
   const todayStats = useMemo(() => {
     if (datePreset !== 'today') return null;
@@ -179,6 +189,13 @@ export const ReceptionWorkspace: React.FC<ReceptionWorkspaceProps> = ({
             </div>
           )}
         </div>
+
+        <TruncationWarning
+          truncatedSets={[
+            ...(salesTruncated ? ['Sales (1500 record limit)'] : []),
+            ...(outflowsTruncated ? ['Outflows (1500 record limit)'] : []),
+          ]}
+        />
 
         {tab === 'entry' && (
           <div className="space-y-5">

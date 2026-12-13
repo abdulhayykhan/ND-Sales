@@ -35,6 +35,7 @@ import {
   SaleEntry,
   ServiceItem,
 } from '../../types';
+import { TruncationWarning } from '../common/TruncationWarning';
 import { OutflowTabView } from '../outflows/OutflowTabView';
 import { OneTapSaleForm } from '../sales/OneTapSaleForm';
 import { QuickSaleForm } from '../sales/QuickSaleForm';
@@ -106,6 +107,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
 
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [loadingAudit, setLoadingAudit] = useState(true);
+  const [salesTruncated, setSalesTruncated] = useState(false);
+  const [outflowsTruncated, setOutflowsTruncated] = useState(false);
+  const [auditTruncated, setAuditTruncated] = useState(false);
 
   useEffect(() => {
     const unsubSrv = subscribeServices((list) => {
@@ -130,8 +134,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
     const unsubSales = subscribeSalesRange(
       startMs,
       endMs,
-      (list) => {
+      (list, truncated) => {
         setSales(list);
+        setSalesTruncated(truncated);
         setLoadingSales(false);
       },
       (err) => {
@@ -144,8 +149,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
     const unsubOutflows = subscribeOutflowsRange(
       startMs,
       endMs,
-      (list) => {
+      (list, truncated) => {
         setOutflows(list);
+        setOutflowsTruncated(truncated);
         setLoadingOutflows(false);
       },
       (err) => {
@@ -158,8 +164,9 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
     const unsubAudit = subscribeAuditLogsRange(
       startMs,
       endMs,
-      (list) => {
+      (list, truncated) => {
         setAuditLogs(list);
+        setAuditTruncated(truncated);
         setLoadingAudit(false);
       },
       (err) => {
@@ -242,6 +249,14 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
             );
           })}
         </div>
+
+        <TruncationWarning
+          truncatedSets={[
+            ...(salesTruncated ? ['Sales (1500 record limit)'] : []),
+            ...(outflowsTruncated ? ['Outflows (1500 record limit)'] : []),
+            ...(auditTruncated ? ['Audit logs (500 record limit)'] : []),
+          ]}
+        />
 
         {tab === 'entry' && (
           <OneTapSaleForm

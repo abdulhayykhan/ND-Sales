@@ -19,7 +19,7 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'favicon.png', 'logo.webp', 'logo.jpg', 'apple-touch-icon.png'],
       manifest: {
-        name: 'ND-Sales — Naeem Documentation',
+        name: 'ND-Sales, Naeem Documentation',
         short_name: 'ND-Sales',
         description:
           'Installable counter sales tracking and live analytics PWA for Naeem Documentation.',

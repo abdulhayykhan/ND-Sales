@@ -108,6 +108,13 @@ export const OtherLogsView: React.FC<OtherLogsViewProps> = ({
   }, [filtered]);
 
   const handleDelete = async (entry: OutflowEntry) => {
+    if (
+      !window.confirm(
+        `Delete ${TYPE_META[entry.type].label} entry "${entry.label}" (${formatPKR(entry.amount)})? Ye wapas nahi aayegi.`
+      )
+    ) {
+      return;
+    }
     setDeletingId(entry.id);
     try {
       await deleteOutflowEntry(entry.id);

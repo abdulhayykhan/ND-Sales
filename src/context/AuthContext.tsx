@@ -6,11 +6,19 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import {
+  EmailAuthProvider,
+  onAuthStateChanged,
+  reauthenticateWithCredential,
+  signInWithEmailAndPassword,
+  signOut,
+  updatePassword,
+} from 'firebase/auth';
 import {
   clearStoredDeviceName,
-  getOrCreateDeviceId,
+  getOrCreateDeviceIdForUser,
   getStoredDeviceName,
+  rotateDeviceIdForUser,
   setStoredDeviceName,
 } from '../lib/device';
 import { auth, isFirebaseConfigured, usernameToEmail } from '../lib/firebase';
@@ -43,6 +51,7 @@ interface AuthContextValue {
     deviceName: string;
   }) => Promise<void>;
   registerDevice: (deviceName: string) => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -56,7 +65,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [needsDeviceRegistration, setNeedsDeviceRegistration] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const deviceIdRef = useRef<string>(getOrCreateDeviceId());
+  const [deviceId, setDeviceId] = useState('');
+  const deviceIdRef = useRef<string>('');
   const deviceUnsubRef = useRef<(() => void) | null>(null);
   const registeringRef = useRef(false);
   const bootstrappingRef = useRef(false);
@@ -83,7 +93,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         deviceUnsubRef.current();
         deviceUnsubRef.current = null;
       }
-      const devId = deviceIdRef.current;
+      const devId = getOrCreateDeviceIdForUser(profile.uid);
+      deviceIdRef.current = devId;
+      setDeviceId(devId);
       deviceUnsubRef.current = subscribeDeviceRecord(
         devId,
         async (devRecord) => {
@@ -121,27 +133,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             return;
           }
 
+          if (devRecord.userId !== profile.uid) {
+            // Legacy shared record owned by someone else. Device records
+            // are per user now, so rotate to a fresh record for this user
+            // instead of transferring ownership.
+            rotateDeviceIdForUser(profile.uid);
+            attachDeviceListener(profile);
+            return;
+          }
+
           setStoredDeviceName(devRecord.name);
           setDevice(devRecord);
           setNeedsDeviceRegistration(false);
           setLoading(false);
-
-          // If another user signed in on this already-registered device, update owner metadata
-          if (
-            (devRecord.userId !== profile.uid || devRecord.role !== profile.role) &&
-            !registeringRef.current
-          ) {
-            registeringRef.current = true;
-            void registerOrUpdateDevice({
-              deviceId: devId,
-              name: devRecord.name,
-              userId: profile.uid,
-              username: profile.username,
-              role: profile.role,
-            }).finally(() => {
-              registeringRef.current = false;
-            });
-          }
         },
         (err) => {
           setAuthError(`Device check error: ${err.message}`);
@@ -255,6 +259,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           displayName: params.displayName,
           password: params.password,
         });
+        deviceIdRef.current = getOrCreateDeviceIdForUser(profile.uid);
+        setDeviceId(deviceIdRef.current);
         const regDevice = await registerOrUpdateDevice({
           deviceId: deviceIdRef.current,
           name: params.deviceName,
@@ -298,6 +304,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [user]
   );
 
+  const changePassword = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      if (!auth?.currentUser?.email) throw new Error('Not signed in.');
+      if (newPassword.length < 8) {
+        throw new Error('New password must be at least 8 characters.');
+      }
+      const credential = EmailAuthProvider.credential(
+        auth.currentUser.email,
+        currentPassword
+      );
+      await reauthenticateWithCredential(auth.currentUser, credential);
+      await updatePassword(auth.currentUser, newPassword);
+    },
+    []
+  );
+
   const logout = useCallback(async () => {
     await performSignOut();
   }, [performSignOut]);
@@ -309,7 +331,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loading,
         bootstrapNeeded,
         user,
-        deviceId: deviceIdRef.current,
+        deviceId,
         device,
         needsDeviceRegistration,
         authError,
@@ -317,6 +339,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         setupFirstOwner,
         registerDevice,
+        changePassword,
         logout,
       }}
     >

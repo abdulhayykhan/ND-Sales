@@ -6,12 +6,16 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function userPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
     function userExists() {
-      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+      return isSignedIn() && exists(userPath());
     }
 
     function userData() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      return get(userPath()).data;
     }
 
     function isActiveUser() {
@@ -26,118 +30,426 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/meta/bootstrap);
     }
 
-    // One-time bootstrap lock so only the very first owner setup can claim Admin
+    function validShortString(value, maxLen) {
+      return value is string && value.size() > 0 && value.size() <= maxLen;
+    }
+
+    function devicePath(deviceId) {
+      return /databases/$(database)/documents/devices/$(deviceId);
+    }
+
+    // The named device must exist, be active, belong to the caller, and the
+    // denormalized deviceName must match the registered device name.
+    function ownsActiveDevice(deviceId, deviceName) {
+      return deviceId is string && deviceId.size() > 0 && deviceId.size() <= 128
+        && exists(devicePath(deviceId))
+        && get(devicePath(deviceId)).data.userId == request.auth.uid
+        && get(devicePath(deviceId)).data.status == 'active'
+        && get(devicePath(deviceId)).data.name == deviceName;
+    }
+
+    function validCategory(category) {
+      return category in [
+        'Black & White / Photocopy',
+        'Color & Inkjet',
+        'Plotter Printing',
+        'Legal Documentation',
+        'Identity & CV',
+        'Finishing & Binding',
+        'Custom, Framing & Business',
+        'Custom',
+        'Counter Sale'
+      ];
+    }
+
+    function validMoney(value) {
+      return value is number && value >= 0 && value <= 10000000;
+    }
+
+    // Full sale document shape and arithmetic consistency. A tolerance of
+    // 1 PKR absorbs client-side rounding of unitPrice * qty.
+    function validSaleData(data) {
+      return data.keys().hasOnly([
+          'serviceName', 'serviceId', 'category', 'isCustom', 'qty',
+          'unitPrice', 'calculatedPrice', 'finalPrice', 'discountAmount',
+          'paymentMode', 'note', 'deviceId', 'deviceName', 'userId',
+          'username', 'createdAt', 'updatedAt', 'updatedBy', 'version'
+        ])
+        && data.keys().hasAll([
+          'serviceName', 'serviceId', 'category', 'isCustom', 'qty',
+          'unitPrice', 'calculatedPrice', 'finalPrice', 'discountAmount',
+          'paymentMode', 'note', 'deviceId', 'deviceName', 'userId',
+          'username', 'createdAt', 'updatedAt', 'updatedBy', 'version'
+        ])
+        && validShortString(data.serviceName, 120)
+        && (data.serviceId == null || validShortString(data.serviceId, 128))
+        && validCategory(data.category)
+        && data.isCustom is bool
+        && data.qty is int && data.qty >= 1 && data.qty <= 100000
+        && validMoney(data.unitPrice)
+        && validMoney(data.calculatedPrice)
+        && validMoney(data.finalPrice)
+        && validMoney(data.discountAmount)
+        && data.calculatedPrice - data.unitPrice * data.qty <= 1
+        && data.unitPrice * data.qty - data.calculatedPrice <= 1
+        && data.finalPrice <= data.calculatedPrice + 1
+        && data.discountAmount - (data.calculatedPrice - data.finalPrice) <= 1
+        && (data.calculatedPrice - data.finalPrice) - data.discountAmount <= 1
+        && data.paymentMode in ['cash', 'online']
+        && data.note is string && data.note.size() <= 500
+        && validShortString(data.deviceId, 128)
+        && validShortString(data.deviceName, 80)
+        && validShortString(data.userId, 128)
+        && validShortString(data.username, 64)
+        && data.createdAt is timestamp
+        && (data.updatedAt == null || data.updatedAt is timestamp)
+        && (data.updatedBy == null || validShortString(data.updatedBy, 64))
+        && data.version is int && data.version >= 1 && data.version <= 1000000;
+    }
+
+    function saleVersion(data) {
+      return data.get('version', 0);
+    }
+
+    function auditPath(logId) {
+      return /databases/$(database)/documents/auditLogs/$(logId);
+    }
+
+    // Deterministic audit IDs tie every sale mutation to exactly one audit
+    // record in the same atomic batch:
+    //   edit   -> auditLogs/{saleId}__v{newVersion}
+    //   delete -> auditLogs/{saleId}__delete
+    function editAuditId(saleId, version) {
+      return saleId + '__v' + string(version);
+    }
+
+    function deleteAuditId(saleId) {
+      return saleId + '__delete';
+    }
+
+    // An audit snapshot must exactly mirror the sale document it claims to
+    // describe. createdAt is stored as a timestamp in snapshots.
+    function snapshotMatches(snap, sale) {
+      return snap is map
+        && snap.keys().hasOnly([
+          'serviceName', 'category', 'isCustom', 'qty', 'unitPrice',
+          'calculatedPrice', 'finalPrice', 'discountAmount', 'paymentMode',
+          'note', 'deviceName', 'username', 'createdAt'
+        ])
+        && snap.keys().hasAll([
+          'serviceName', 'category', 'isCustom', 'qty', 'unitPrice',
+          'calculatedPrice', 'finalPrice', 'discountAmount', 'paymentMode',
+          'note', 'deviceName', 'username', 'createdAt'
+        ])
+        && snap.serviceName == sale.serviceName
+        && snap.category == sale.category
+        && snap.isCustom == sale.isCustom
+        && snap.qty == sale.qty
+        && snap.unitPrice == sale.unitPrice
+        && snap.calculatedPrice == sale.calculatedPrice
+        && snap.finalPrice == sale.finalPrice
+        && snap.discountAmount == sale.discountAmount
+        && snap.paymentMode == sale.paymentMode
+        && snap.note == sale.note
+        && snap.deviceName == sale.deviceName
+        && snap.username == sale.username
+        && snap.createdAt == sale.createdAt;
+    }
+
+    function validUserData(data, userId) {
+      return data.keys().hasOnly([
+          'uid', 'username', 'displayName', 'role', 'active', 'createdAt'
+        ])
+        && data.keys().hasAll([
+          'uid', 'username', 'displayName', 'role', 'active', 'createdAt'
+        ])
+        && data.uid == userId
+        && data.username is string
+        && data.username.matches('^[a-z0-9._-]{3,32}$')
+        && validShortString(data.displayName, 80)
+        && data.role in ['admin', 'reception']
+        && data.active is bool
+        && data.createdAt is timestamp;
+    }
+
+    function validDeviceData(data) {
+      return data.keys().hasOnly([
+          'name', 'userId', 'username', 'role', 'platform', 'browser',
+          'deviceType', 'status', 'createdAt', 'lastActiveAt'
+        ])
+        && data.keys().hasAll([
+          'name', 'userId', 'username', 'role', 'platform', 'browser',
+          'deviceType', 'status', 'createdAt', 'lastActiveAt'
+        ])
+        && validShortString(data.name, 80)
+        && validShortString(data.userId, 128)
+        && validShortString(data.username, 64)
+        && data.role in ['admin', 'reception']
+        && validShortString(data.platform, 40)
+        && validShortString(data.browser, 40)
+        && data.deviceType in ['mobile', 'tablet', 'desktop']
+        && data.status in ['active', 'revoked']
+        && data.createdAt is timestamp
+        && data.lastActiveAt is timestamp;
+    }
+
+    function validServiceData(data) {
+      return data.keys().hasOnly([
+          'id', 'name', 'category', 'unitPrice', 'isVariablePrice',
+          'isEditableDefault', 'unitLabel', 'aliases', 'active', 'sortOrder'
+        ])
+        && data.keys().hasAll([
+          'name', 'category', 'unitPrice', 'isVariablePrice', 'active',
+          'sortOrder'
+        ])
+        && validShortString(data.name, 120)
+        && data.category in [
+          'Black & White / Photocopy',
+          'Color & Inkjet',
+          'Plotter Printing',
+          'Legal Documentation',
+          'Identity & CV',
+          'Finishing & Binding',
+          'Custom, Framing & Business'
+        ]
+        && validMoney(data.unitPrice)
+        && data.isVariablePrice is bool
+        && data.active is bool
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100000
+        && (!('aliases' in data) || (data.aliases is list && data.aliases.size() <= 20))
+        && (!('unitLabel' in data) || data.unitLabel == null
+            || (data.unitLabel is string && data.unitLabel.size() <= 40))
+        && (!('isEditableDefault' in data) || data.isEditableDefault is bool);
+    }
+
+    function validOutflowData(data) {
+      return data.keys().hasOnly([
+          'type', 'label', 'amount', 'deviceId', 'deviceName', 'userId',
+          'username', 'createdAt'
+        ])
+        && data.keys().hasAll([
+          'type', 'label', 'amount', 'deviceId', 'deviceName', 'userId',
+          'username', 'createdAt'
+        ])
+        && data.type in ['expense', 'purchase', 'maintenance', 'wage']
+        && validShortString(data.label, 120)
+        && data.amount is number && data.amount > 0 && data.amount <= 10000000
+        && validShortString(data.deviceId, 128)
+        && validShortString(data.deviceName, 80)
+        && validShortString(data.userId, 128)
+        && validShortString(data.username, 64)
+        && data.createdAt is timestamp;
+    }
+
+    // One-time bootstrap lock. The client must read this before sign-in to
+    // decide whether to show Owner Setup, so get stays public, but the
+    // document now stores no creator identity or timestamp.
     match /meta/bootstrap {
       allow get: if true;
       allow list: if false;
-      allow create: if isSignedIn() && !bootstrapExists();
+      allow create: if isSignedIn() && !bootstrapExists()
+        && request.resource.data.keys().hasOnly(['initialized'])
+        && request.resource.data.initialized == true;
       allow update, delete: if false;
     }
 
-    // User profiles & role records
+    // User profiles and role records. Only Admin manages staff, and an
+    // Admin cannot demote or deactivate their own account through rules.
     match /users/{userId} {
       allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
-      allow create: if isAdmin() || (
-        isSignedIn() &&
-        request.auth.uid == userId &&
-        !bootstrapExists() &&
-        request.resource.data.role == 'admin' &&
-        request.resource.data.active == true
-      );
-      allow update, delete: if isAdmin();
+      allow create: if validUserData(request.resource.data, userId)
+        && request.resource.data.createdAt == request.time
+        && (
+          isAdmin()
+          || (
+            isSignedIn()
+            && request.auth.uid == userId
+            && !bootstrapExists()
+            && request.resource.data.role == 'admin'
+            && request.resource.data.active == true
+          )
+        );
+      allow update: if isAdmin()
+        && validUserData(request.resource.data, userId)
+        && request.resource.data.username == resource.data.username
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          userId != request.auth.uid
+          || (request.resource.data.role == 'admin'
+              && request.resource.data.active == true)
+        );
+      allow delete: if isAdmin() && userId != request.auth.uid;
     }
 
-    // Registered devices (remembered per browser/device)
+    // Registered devices. Each record belongs to one user. A shared browser
+    // used by two staff members gets one device record per user, so
+    // ownership never transfers and cannot be hijacked. Non-admins read and
+    // update only their own record, and only heartbeat or rename fields.
     match /devices/{deviceId} {
-      allow read: if isActiveUser();
-      allow create: if isActiveUser() &&
-        request.resource.data.userId == request.auth.uid &&
-        request.resource.data.status == 'active' &&
-        request.resource.data.name is string &&
-        request.resource.data.name.size() > 0;
-      allow update: if isAdmin() || (
-        isActiveUser() &&
-        resource.data.status == 'active' &&
-        request.resource.data.status == 'active' &&
-        request.resource.data.userId == request.auth.uid &&
-        request.resource.data.name is string &&
-        request.resource.data.name.size() > 0
-      );
+      allow read: if isAdmin()
+        || (isActiveUser() && resource.data.userId == request.auth.uid);
+      allow create: if isActiveUser()
+        && validDeviceData(request.resource.data)
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.username == userData().username
+        && request.resource.data.role == userData().role
+        && request.resource.data.status == 'active'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.lastActiveAt == request.time;
+      allow update: if validDeviceData(request.resource.data)
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.username == resource.data.username
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          (
+            isAdmin()
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['name', 'status', 'lastActiveAt'])
+          )
+          || (
+            isActiveUser()
+            && resource.data.userId == request.auth.uid
+            && resource.data.status == 'active'
+            && request.resource.data.status == 'active'
+            && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['name', 'platform', 'browser', 'deviceType', 'lastActiveAt'])
+          )
+        );
       allow delete: if isAdmin();
     }
 
-    // Service catalog & unit rates (only Admin can modify)
+    // Service catalog and unit rates. Only Admin can modify.
     match /services/{serviceId} {
       allow read: if isActiveUser();
-      allow write: if isAdmin();
+      allow create, update: if isAdmin() && validServiceData(request.resource.data);
+      allow delete: if isAdmin();
     }
 
-    // Sales entries:
-    // - Active receptionists and admins can create, read, edit, and delete entries
-    // - Every edit/delete is simultaneously logged in immutable /auditLogs for Admin review
+    // Sales entries. Create is strictly validated. Update and delete are
+    // only allowed in the same atomic batch as their deterministic audit
+    // record, which the auditLogs rules validate against the before and
+    // after sale documents. There is no rules-only path to edit or delete
+    // a sale without that audit record.
     match /sales/{saleId} {
       allow read: if isActiveUser();
-      allow create: if isActiveUser() &&
-        request.resource.data.userId == request.auth.uid &&
-        request.resource.data.serviceName is string &&
-        request.resource.data.serviceName.size() > 0 &&
-        request.resource.data.qty is number &&
-        request.resource.data.qty > 0 &&
-        request.resource.data.calculatedPrice is number &&
-        request.resource.data.calculatedPrice >= 0 &&
-        request.resource.data.finalPrice is number &&
-        request.resource.data.finalPrice >= 0 &&
-        request.resource.data.discountAmount is number &&
-        request.resource.data.discountAmount >= 0 &&
-        request.resource.data.paymentMode in ['cash', 'online'] &&
-        request.resource.data.deviceId is string &&
-        request.resource.data.deviceName is string &&
-        request.resource.data.deviceName.size() > 0 &&
-        exists(/databases/$(database)/documents/devices/$(request.resource.data.deviceId)) &&
-        get(/databases/$(database)/documents/devices/$(request.resource.data.deviceId)).data.status == 'active';
-      allow update: if isActiveUser() &&
-        request.resource.data.serviceName is string &&
-        request.resource.data.serviceName.size() > 0 &&
-        request.resource.data.qty is number &&
-        request.resource.data.qty > 0 &&
-        request.resource.data.calculatedPrice is number &&
-        request.resource.data.calculatedPrice >= 0 &&
-        request.resource.data.finalPrice is number &&
-        request.resource.data.finalPrice >= 0 &&
-        request.resource.data.discountAmount is number &&
-        request.resource.data.discountAmount >= 0 &&
-        request.resource.data.paymentMode in ['cash', 'online'];
-      allow delete: if isActiveUser();
+      allow create: if isActiveUser()
+        && validSaleData(request.resource.data)
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.username == userData().username
+        && ownsActiveDevice(
+          request.resource.data.deviceId, request.resource.data.deviceName)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == null
+        && request.resource.data.updatedBy == null
+        && request.resource.data.version == 1;
+      allow update: if isActiveUser()
+        && validSaleData(request.resource.data)
+        && request.resource.data.serviceId == resource.data.serviceId
+        && request.resource.data.isCustom == resource.data.isCustom
+        && request.resource.data.deviceId == resource.data.deviceId
+        && request.resource.data.deviceName == resource.data.deviceName
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.username == resource.data.username
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.version == saleVersion(resource.data) + 1
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == userData().username
+        && existsAfter(auditPath(
+          editAuditId(saleId, request.resource.data.version)));
+      allow delete: if isActiveUser()
+        && existsAfter(auditPath(deleteAuditId(saleId)));
     }
 
-    // Immutable Edit/Delete Audit Trail (ONLY Admin can view; nobody can modify/erase)
+    // Immutable edit and delete audit trail. Only Admin can read. A record
+    // can only be created as part of the exact sale mutation it describes:
+    // actor identity must match the authenticated profile and an owned
+    // active device, before must mirror the pre-batch sale, and after must
+    // mirror the post-batch sale (or the sale must be gone, for delete).
+    // Standalone or forged audit records are rejected.
     match /auditLogs/{logId} {
       allow read: if isAdmin();
-      allow create: if isActiveUser() &&
-        request.resource.data.actorUserId == request.auth.uid &&
-        request.resource.data.action in ['edit', 'delete'] &&
-        request.resource.data.saleId is string &&
-        request.resource.data.before is map;
+      allow create: if isActiveUser()
+        && request.resource.data.keys().hasOnly([
+          'action', 'saleId', 'version', 'actorUserId', 'actorUsername',
+          'actorRole', 'actorDeviceId', 'actorDeviceName', 'before', 'after',
+          'changedFields', 'createdAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'action', 'saleId', 'version', 'actorUserId', 'actorUsername',
+          'actorRole', 'actorDeviceId', 'actorDeviceName', 'before', 'after',
+          'changedFields', 'createdAt'
+        ])
+        && request.resource.data.action in ['edit', 'delete']
+        && validShortString(request.resource.data.saleId, 128)
+        && request.resource.data.version is int
+        && request.resource.data.actorUserId == request.auth.uid
+        && request.resource.data.actorUsername == userData().username
+        && request.resource.data.actorRole == userData().role
+        && ownsActiveDevice(
+          request.resource.data.actorDeviceId,
+          request.resource.data.actorDeviceName)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.changedFields is list
+        && request.resource.data.changedFields.size() >= 1
+        && request.resource.data.changedFields.size() <= 10
+        && request.resource.data.changedFields.hasOnly([
+          'serviceName', 'category', 'qty', 'unitPrice', 'calculatedPrice',
+          'finalPrice', 'discountAmount', 'paymentMode', 'note', 'deleted'
+        ])
+        && exists(/databases/$(database)/documents/sales/$(request.resource.data.saleId))
+        && request.resource.data.version
+          == saleVersion(get(/databases/$(database)/documents/sales/$(request.resource.data.saleId)).data) + 1
+        && snapshotMatches(
+          request.resource.data.before,
+          get(/databases/$(database)/documents/sales/$(request.resource.data.saleId)).data)
+        && (
+          (
+            request.resource.data.action == 'edit'
+            && logId == editAuditId(
+              request.resource.data.saleId, request.resource.data.version)
+            && existsAfter(/databases/$(database)/documents/sales/$(request.resource.data.saleId))
+            && snapshotMatches(
+              request.resource.data.after,
+              getAfter(/databases/$(database)/documents/sales/$(request.resource.data.saleId)).data)
+            && getAfter(/databases/$(database)/documents/sales/$(request.resource.data.saleId)).data.version
+              == request.resource.data.version
+            && getAfter(/databases/$(database)/documents/sales/$(request.resource.data.saleId)).data.updatedBy
+              == request.resource.data.actorUsername
+          )
+          || (
+            request.resource.data.action == 'delete'
+            && logId == deleteAuditId(request.resource.data.saleId)
+            && request.resource.data.after == null
+            && request.resource.data.changedFields == ['deleted']
+            && !existsAfter(/databases/$(database)/documents/sales/$(request.resource.data.saleId))
+          )
+        );
       allow update, delete: if false;
     }
 
-    // Shop outflows: Expenses, Purchases, Machine Maintenance, and Wages
+    // Shop outflows: expenses, purchases, maintenance, and wages.
+    // Admin reads everything. Non-admin staff read only their own entries,
+    // so reception cannot browse the full wage history. Update and delete
+    // are Admin-only.
     match /outflows/{entryId} {
-      allow read: if isActiveUser();
-      allow create: if isActiveUser() &&
-        request.resource.data.userId == request.auth.uid &&
-        request.resource.data.type in ['expense', 'purchase', 'maintenance', 'wage'] &&
-        request.resource.data.label is string &&
-        request.resource.data.label.size() > 0 &&
-        request.resource.data.amount is number &&
-        request.resource.data.amount > 0;
-      allow update: if isActiveUser() &&
-        request.resource.data.type in ['expense', 'purchase', 'maintenance', 'wage'] &&
-        request.resource.data.label is string &&
-        request.resource.data.label.size() > 0 &&
-        request.resource.data.amount is number &&
-        request.resource.data.amount > 0;
-      allow delete: if isActiveUser();
+      allow read: if isAdmin()
+        || (isActiveUser() && resource.data.userId == request.auth.uid);
+      allow create: if isActiveUser()
+        && validOutflowData(request.resource.data)
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.username == userData().username
+        && ownsActiveDevice(
+          request.resource.data.deviceId, request.resource.data.deviceName)
+        && request.resource.data.createdAt == request.time;
+      allow update: if isAdmin()
+        && validOutflowData(request.resource.data)
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.username == resource.data.username
+        && request.resource.data.deviceId == resource.data.deviceId
+        && request.resource.data.deviceName == resource.data.deviceName
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin();
     }
   }
 }

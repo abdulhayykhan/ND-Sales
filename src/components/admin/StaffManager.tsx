@@ -29,8 +29,8 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!username.trim() || password.length < 6) {
-      onError('Valid username aur kam az kam 6-character password enter karein.');
+    if (!username.trim() || password.length < 8) {
+      onError('Valid username aur kam az kam 8-character password enter karein.');
       return;
     }
 
@@ -120,7 +120,7 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="Password (min 6 chars)"
+            placeholder="Password (min 8 chars)"
             className="bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-3.5 py-2.5 text-sm text-cream outline-none"
           />
           <select

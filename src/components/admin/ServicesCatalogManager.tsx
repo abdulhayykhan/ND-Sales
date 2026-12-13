@@ -137,6 +137,7 @@ export const ServicesCatalogManager: React.FC<ServicesCatalogManagerProps> = ({
   };
 
   const handleDelete = async (srv: ServiceItem) => {
+    if (!window.confirm(`Remove "${srv.name}" from the catalog?`)) return;
     try {
       await deleteService(srv.id);
       onSuccess(`Removed ${srv.name} from catalog.`);

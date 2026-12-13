@@ -79,7 +79,7 @@ export const OneTapSaleForm: React.FC<OneTapSaleFormProps> = ({
     setSaving(true);
     try {
       const finalServiceName = trimmedService || 'General Sale';
-      await createSaleEntry(
+      const outcome = await createSaleEntry(
         {
           serviceName: finalServiceName,
           serviceId: matched ? matched.id : null,
@@ -105,7 +105,11 @@ export const OneTapSaleForm: React.FC<OneTapSaleFormProps> = ({
       setServiceInput('');
       setSelectedService(null);
       setShowSuggestions(false);
-      onSaved(`Sale saved: ${finalServiceName} (${formatPKR(parsedAmount)})`);
+      onSaved(
+        outcome.queued
+          ? `Sale queued offline, sync ho jayegi: ${finalServiceName} (${formatPKR(parsedAmount)})`
+          : `Sale saved: ${finalServiceName} (${formatPKR(parsedAmount)})`
+      );
       setTimeout(() => amountInputRef.current?.focus(), 20);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Sale save nahi ho saki.');

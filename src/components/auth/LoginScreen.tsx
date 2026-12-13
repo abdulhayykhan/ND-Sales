@@ -48,8 +48,8 @@ export const LoginScreen: React.FC = () => {
     }
 
     if (mode === 'bootstrap') {
-      if (password.length < 6) {
-        setLocalError('Password kam az kam 6 characters ka hona chahiye.');
+      if (password.length < 8) {
+        setLocalError('Password kam az kam 8 characters ka hona chahiye.');
         return;
       }
       if (!deviceName.trim()) {
@@ -80,9 +80,9 @@ export const LoginScreen: React.FC = () => {
       ) {
         setLocalError('Username ya password galat hai (capital letters aur space check karein).');
       } else if (msg.includes('too-many-requests')) {
-        setLocalError('Zyada galat attempts ki wajah se temporary block hua hai — 1 minute baad try karein.');
+        setLocalError('Zyada galat attempts ki wajah se temporary block hua hai, 1 minute baad try karein.');
       } else if (msg.includes('network-request-failed')) {
-        setLocalError('Internet connection slow ya offline hai — network check karke dubara try karein.');
+        setLocalError('Internet connection slow ya offline hai, network check karke dubara try karein.');
       } else if (msg.includes('user-disabled')) {
         setLocalError('Ye account disabled hai.');
       } else if (msg.includes('email-already-in-use')) {
@@ -186,7 +186,7 @@ export const LoginScreen: React.FC = () => {
               </label>
               <input
                 type="text"
-                placeholder="e.g. Naeem / Abdul Hayy"
+                placeholder="e.g. Owner Name"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 className="w-full bg-[#040d1a] border border-white/10 focus:border-gold rounded-xl px-4 py-3 text-sm text-cream placeholder:text-dim/50 outline-none transition"

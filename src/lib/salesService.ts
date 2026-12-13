@@ -1,6 +1,5 @@
 import {
   Timestamp,
-  addDoc,
   collection,
   deleteDoc,
   doc,
@@ -35,6 +34,27 @@ import {
 } from '../types';
 import { detectDeviceMetadata } from './device';
 import { auth, db, getSecondaryAuth, usernameToEmail } from './firebase';
+import {
+  AUDIT_QUERY_LIMIT,
+  OUTFLOWS_QUERY_LIMIT,
+  SALES_QUERY_LIMIT,
+  WriteOutcome,
+  deleteAuditLogId,
+  editAuditLogId,
+  isPossiblyTruncated,
+  settleWrite,
+} from './writeOutcome';
+
+export {
+  AUDIT_QUERY_LIMIT,
+  OUTFLOWS_QUERY_LIMIT,
+  SALES_QUERY_LIMIT,
+  deleteAuditLogId,
+  editAuditLogId,
+  isPossiblyTruncated,
+  settleWrite,
+};
+export type { WriteOutcome };
 
 function requireDb() {
   if (!db) {
@@ -67,6 +87,12 @@ export async function bootstrapFirstAdmin(params: {
   const firestore = requireDb();
 
   const cleanUsername = params.username.trim().toLowerCase().replace(/\s+/g, '');
+  if (!/^[a-z0-9._-]{3,32}$/.test(cleanUsername)) {
+    throw new Error('Username must be 3 to 32 characters: letters, numbers, dot, underscore, or hyphen.');
+  }
+  if (params.password.length < 8) {
+    throw new Error('Password must be at least 8 characters.');
+  }
   const email = usernameToEmail(cleanUsername);
   const cred = await createUserWithEmailAndPassword(auth, email, params.password);
 
@@ -84,10 +110,10 @@ export async function bootstrapFirstAdmin(params: {
     ...userProfile,
     createdAt: serverTimestamp(),
   });
+  // Store no creator identity here: this document is readable before
+  // sign-in so the client can detect first-run setup.
   batch.set(doc(firestore, 'meta', 'bootstrap'), {
     initialized: true,
-    createdBy: cred.user.uid,
-    createdAt: serverTimestamp(),
   });
   await batch.commit();
 
@@ -150,24 +176,25 @@ export async function registerOrUpdateDevice(params: {
     if (existing.status === 'revoked') {
       throw new Error('This device has been revoked by Admin.');
     }
+    if (existing.userId !== params.userId) {
+      throw new Error('This device record belongs to another user.');
+    }
     const updatedName = params.name.trim() || String(existing.name || 'Device');
+    // Ownership fields never change. Rules only allow rename, metadata,
+    // and heartbeat updates from the owning user.
     await updateDoc(ref, {
       name: updatedName,
-      userId: params.userId,
-      username: params.username,
-      role: params.role,
       platform: meta.platform,
       browser: meta.browser,
       deviceType: meta.deviceType,
-      status: 'active',
       lastActiveAt: serverTimestamp(),
     });
     return {
       id: params.deviceId,
       name: updatedName,
-      userId: params.userId,
-      username: params.username,
-      role: params.role,
+      userId: String(existing.userId),
+      username: String(existing.username || params.username),
+      role: existing.role === 'admin' ? 'admin' : 'reception',
       platform: meta.platform,
       browser: meta.browser,
       deviceType: meta.deviceType,
@@ -276,6 +303,42 @@ export function subscribeAllDevices(
   );
 }
 
+export function subscribeOwnDevices(
+  userId: string,
+  onChange: (devices: DeviceRecord[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const firestore = requireDb();
+  const q = query(
+    collection(firestore, 'devices'),
+    where('userId', '==', userId)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: DeviceRecord[] = snap.docs.map((docSnap) => {
+        const d = docSnap.data({ serverTimestamps: 'estimate' });
+        return {
+          id: docSnap.id,
+          name: String(d.name || 'Unnamed Device'),
+          userId: String(d.userId || ''),
+          username: String(d.username || ''),
+          role: d.role === 'admin' ? 'admin' : 'reception',
+          platform: String(d.platform || 'Unknown'),
+          browser: String(d.browser || 'Browser'),
+          deviceType: (d.deviceType as DeviceRecord['deviceType']) || 'desktop',
+          status: d.status === 'revoked' ? 'revoked' : 'active',
+          createdAt: toMillis(d.createdAt),
+          lastActiveAt: toMillis(d.lastActiveAt),
+        };
+      });
+      list.sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+      onChange(list);
+    },
+    (err) => onError?.(err)
+  );
+}
+
 export async function updateDeviceStatus(
   deviceId: string,
   status: DeviceStatus
@@ -346,7 +409,7 @@ export async function deleteService(serviceId: string): Promise<void> {
 export function subscribeSalesRange(
   startMs: number,
   endMs: number,
-  onChange: (sales: SaleEntry[]) => void,
+  onChange: (sales: SaleEntry[], possiblyTruncated: boolean) => void,
   onError?: (err: Error) => void
 ): () => void {
   const firestore = requireDb();
@@ -355,7 +418,7 @@ export function subscribeSalesRange(
     where('createdAt', '>=', Timestamp.fromMillis(startMs)),
     where('createdAt', '<=', Timestamp.fromMillis(endMs)),
     orderBy('createdAt', 'desc'),
-    limit(1500)
+    limit(SALES_QUERY_LIMIT)
   );
 
   return onSnapshot(
@@ -383,9 +446,10 @@ export function subscribeSalesRange(
           createdAt: toMillis(d.createdAt),
           updatedAt: d.updatedAt ? toMillis(d.updatedAt) : null,
           updatedBy: d.updatedBy ? String(d.updatedBy) : null,
+          version: typeof d.version === 'number' ? d.version : 0,
         };
       });
-      onChange(list);
+      onChange(list, isPossiblyTruncated(list.length, SALES_QUERY_LIMIT));
     },
     (err) => onError?.(err)
   );
@@ -399,14 +463,15 @@ export async function createSaleEntry(
     userId: string;
     username: string;
   }
-): Promise<string> {
+): Promise<WriteOutcome> {
   const firestore = requireDb();
-  const ref = await addDoc(collection(firestore, 'sales'), {
+  const ref = doc(collection(firestore, 'sales'));
+  const write = setDoc(ref, {
     serviceName: draft.serviceName.trim(),
     serviceId: draft.serviceId,
     category: draft.category,
     isCustom: draft.isCustom,
-    qty: Number(draft.qty),
+    qty: Math.max(1, Math.floor(Number(draft.qty) || 1)),
     unitPrice: Number(draft.unitPrice),
     calculatedPrice: Number(draft.calculatedPrice),
     finalPrice: Number(draft.finalPrice),
@@ -420,9 +485,11 @@ export async function createSaleEntry(
     createdAt: serverTimestamp(),
     updatedAt: null,
     updatedBy: null,
+    version: 1,
   });
+  const queued = await settleWrite(write);
   void touchDeviceHeartbeat(context.deviceId).catch(() => {});
-  return ref.id;
+  return { id: ref.id, queued };
 }
 
 function toSaleSnapshot(s: SaleEntry): SaleSnapshot {
@@ -443,6 +510,11 @@ function toSaleSnapshot(s: SaleEntry): SaleSnapshot {
   };
 }
 
+function toFirestoreSnapshot(s: SaleEntry) {
+  const snap = toSaleSnapshot(s);
+  return { ...snap, createdAt: Timestamp.fromMillis(s.createdAt) };
+}
+
 export async function updateSaleEntry(
   originalSale: SaleEntry,
   updates: {
@@ -457,7 +529,7 @@ export async function updateSaleEntry(
     note: string;
   },
   actor: AuditActor
-): Promise<void> {
+): Promise<WriteOutcome> {
   const firestore = requireDb();
   const cleanUpdates = {
     ...updates,
@@ -470,6 +542,7 @@ export async function updateSaleEntry(
     ...before,
     ...cleanUpdates,
   };
+  const nextVersion = (originalSale.version ?? 0) + 1;
 
   const trackedKeys: (keyof typeof cleanUpdates)[] = [
     'serviceName',
@@ -487,53 +560,66 @@ export async function updateSaleEntry(
   const batch = writeBatch(firestore);
   batch.update(doc(firestore, 'sales', originalSale.id), {
     ...cleanUpdates,
+    qty: Math.max(1, Math.floor(cleanUpdates.qty) || 1),
     updatedAt: serverTimestamp(),
     updatedBy: actor.username,
+    version: nextVersion,
   });
-  batch.set(doc(collection(firestore, 'auditLogs')), {
+  // Deterministic ID: Firestore rules reject this batch unless the audit
+  // record mirrors the exact before and after sale documents.
+  batch.set(doc(firestore, 'auditLogs', editAuditLogId(originalSale.id, nextVersion)), {
     action: 'edit',
     saleId: originalSale.id,
+    version: nextVersion,
     actorUserId: actor.userId,
     actorUsername: actor.username,
     actorRole: actor.role,
     actorDeviceId: actor.deviceId,
     actorDeviceName: actor.deviceName,
-    before,
-    after,
-    changedFields,
+    before: toFirestoreSnapshot(originalSale),
+    after: {
+      ...after,
+      qty: Math.max(1, Math.floor(after.qty) || 1),
+      createdAt: Timestamp.fromMillis(originalSale.createdAt),
+    },
+    changedFields: changedFields.length > 0 ? changedFields : ['note'],
     createdAt: serverTimestamp(),
   });
 
-  await batch.commit();
+  const queued = await settleWrite(batch.commit());
+  return { id: originalSale.id, queued };
 }
 
 export async function deleteSaleEntry(
   originalSale: SaleEntry,
   actor: AuditActor
-): Promise<void> {
+): Promise<WriteOutcome> {
   const firestore = requireDb();
+  const nextVersion = (originalSale.version ?? 0) + 1;
   const batch = writeBatch(firestore);
   batch.delete(doc(firestore, 'sales', originalSale.id));
-  batch.set(doc(collection(firestore, 'auditLogs')), {
+  batch.set(doc(firestore, 'auditLogs', deleteAuditLogId(originalSale.id)), {
     action: 'delete',
     saleId: originalSale.id,
+    version: nextVersion,
     actorUserId: actor.userId,
     actorUsername: actor.username,
     actorRole: actor.role,
     actorDeviceId: actor.deviceId,
     actorDeviceName: actor.deviceName,
-    before: toSaleSnapshot(originalSale),
+    before: toFirestoreSnapshot(originalSale),
     after: null,
     changedFields: ['deleted'],
     createdAt: serverTimestamp(),
   });
-  await batch.commit();
+  const queued = await settleWrite(batch.commit());
+  return { id: originalSale.id, queued };
 }
 
 export function subscribeAuditLogsRange(
   startMs: number,
   endMs: number,
-  onChange: (logs: AuditLogEntry[]) => void,
+  onChange: (logs: AuditLogEntry[], possiblyTruncated: boolean) => void,
   onError?: (err: Error) => void
 ): () => void {
   const firestore = requireDb();
@@ -542,7 +628,7 @@ export function subscribeAuditLogsRange(
     where('createdAt', '>=', Timestamp.fromMillis(startMs)),
     where('createdAt', '<=', Timestamp.fromMillis(endMs)),
     orderBy('createdAt', 'desc'),
-    limit(500)
+    limit(AUDIT_QUERY_LIMIT)
   );
 
   return onSnapshot(
@@ -572,6 +658,7 @@ export function subscribeAuditLogsRange(
           id: docSnap.id,
           action: d.action === 'delete' ? 'delete' : 'edit',
           saleId: String(d.saleId || ''),
+          version: typeof d.version === 'number' ? d.version : undefined,
           actorUserId: String(d.actorUserId || ''),
           actorUsername: String(d.actorUsername || 'staff'),
           actorRole: d.actorRole === 'admin' ? 'admin' : 'reception',
@@ -585,7 +672,7 @@ export function subscribeAuditLogsRange(
           createdAt: toMillis(d.createdAt),
         };
       });
-      onChange(list);
+      onChange(list, isPossiblyTruncated(list.length, AUDIT_QUERY_LIMIT));
     },
     (err) => onError?.(err)
   );
@@ -625,8 +712,11 @@ export async function createStaffUser(params: {
 }): Promise<AppUser> {
   const firestore = requireDb();
   const cleanUsername = params.username.trim().toLowerCase().replace(/\s+/g, '');
-  if (!cleanUsername || cleanUsername.length < 3) {
-    throw new Error('Username must be at least 3 characters.');
+  if (!/^[a-z0-9._-]{3,32}$/.test(cleanUsername)) {
+    throw new Error('Username must be 3 to 32 characters: letters, numbers, dot, underscore, or hyphen.');
+  }
+  if (params.password.length < 8) {
+    throw new Error('Password must be at least 8 characters.');
   }
   const secondaryAuth = getSecondaryAuth();
   const email = usernameToEmail(cleanUsername);
@@ -670,17 +760,29 @@ export async function updateUserRole(uid: string, role: UserRole): Promise<void>
 export function subscribeOutflowsRange(
   startMs: number,
   endMs: number,
-  onChange: (entries: OutflowEntry[]) => void,
-  onError?: (err: Error) => void
+  onChange: (entries: OutflowEntry[], possiblyTruncated: boolean) => void,
+  onError?: (err: Error) => void,
+  ownerUserId?: string
 ): () => void {
   const firestore = requireDb();
-  const q = query(
-    collection(firestore, 'outflows'),
-    where('createdAt', '>=', Timestamp.fromMillis(startMs)),
-    where('createdAt', '<=', Timestamp.fromMillis(endMs)),
-    orderBy('createdAt', 'desc'),
-    limit(1500)
-  );
+  // Non-admin staff may only read their own outflows under the security
+  // rules, so their query must filter by userId. This needs the composite
+  // index in firestore.indexes.json.
+  const constraints = ownerUserId
+    ? [
+        where('userId', '==', ownerUserId),
+        where('createdAt', '>=', Timestamp.fromMillis(startMs)),
+        where('createdAt', '<=', Timestamp.fromMillis(endMs)),
+        orderBy('createdAt', 'desc'),
+        limit(OUTFLOWS_QUERY_LIMIT),
+      ]
+    : [
+        where('createdAt', '>=', Timestamp.fromMillis(startMs)),
+        where('createdAt', '<=', Timestamp.fromMillis(endMs)),
+        orderBy('createdAt', 'desc'),
+        limit(OUTFLOWS_QUERY_LIMIT),
+      ];
+  const q = query(collection(firestore, 'outflows'), ...constraints);
 
   return onSnapshot(
     q,
@@ -704,7 +806,7 @@ export function subscribeOutflowsRange(
           createdAt: toMillis(d.createdAt),
         };
       });
-      onChange(list);
+      onChange(list, isPossiblyTruncated(list.length, OUTFLOWS_QUERY_LIMIT));
     },
     (err) => onError?.(err)
   );
@@ -722,9 +824,10 @@ export async function createOutflowEntry(
     userId: string;
     username: string;
   }
-): Promise<string> {
+): Promise<WriteOutcome> {
   const firestore = requireDb();
-  const ref = await addDoc(collection(firestore, 'outflows'), {
+  const ref = doc(collection(firestore, 'outflows'));
+  const write = setDoc(ref, {
     type: entry.type,
     label: entry.label.trim(),
     amount: Number(entry.amount),
@@ -734,8 +837,9 @@ export async function createOutflowEntry(
     username: context.username,
     createdAt: serverTimestamp(),
   });
+  const queued = await settleWrite(write);
   void touchDeviceHeartbeat(context.deviceId).catch(() => {});
-  return ref.id;
+  return { id: ref.id, queued };
 }
 
 export async function deleteOutflowEntry(entryId: string): Promise<void> {

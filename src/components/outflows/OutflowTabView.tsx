@@ -129,7 +129,7 @@ export const OutflowTabView: React.FC<OutflowTabViewProps> = ({
     setSaving(true);
     try {
       const cleanLabel = label.trim();
-      await createOutflowEntry(
+      const outcome = await createOutflowEntry(
         {
           type,
           label: cleanLabel,
@@ -144,7 +144,11 @@ export const OutflowTabView: React.FC<OutflowTabViewProps> = ({
       );
       setLabel('');
       setAmountInput('');
-      onSuccess(`${cfg.title}: ${cleanLabel} (${formatPKR(parsedAmount)}) saved`);
+      onSuccess(
+        outcome.queued
+          ? `${cfg.title}: ${cleanLabel} (${formatPKR(parsedAmount)}) queued offline, sync ho jayegi`
+          : `${cfg.title}: ${cleanLabel} (${formatPKR(parsedAmount)}) saved`
+      );
       setTimeout(() => labelRef.current?.focus(), 20);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Entry save nahi ho saki.');
@@ -154,6 +158,13 @@ export const OutflowTabView: React.FC<OutflowTabViewProps> = ({
   };
 
   const handleDelete = async (entry: OutflowEntry) => {
+    if (
+      !window.confirm(
+        `Delete ${cfg.title} entry "${entry.label}" (${formatPKR(entry.amount)})? Ye wapas nahi aayegi.`
+      )
+    ) {
+      return;
+    }
     setDeletingId(entry.id);
     try {
       await deleteOutflowEntry(entry.id);
@@ -287,15 +298,17 @@ export const OutflowTabView: React.FC<OutflowTabViewProps> = ({
                   <span className="font-mono font-bold text-sm text-gold">
                     {formatPKR(entry.amount)}
                   </span>
-                  <button
-                    type="button"
-                    disabled={deletingId === entry.id}
-                    onClick={() => handleDelete(entry)}
-                    aria-label="Delete entry"
-                    className="p-1.5 rounded-lg text-dim hover:text-red-300 hover:bg-red-500/10 transition disabled:opacity-40"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {user?.role === 'admin' && (
+                    <button
+                      type="button"
+                      disabled={deletingId === entry.id}
+                      onClick={() => handleDelete(entry)}
+                      aria-label="Delete entry"
+                      className="p-1.5 rounded-lg text-dim hover:text-red-300 hover:bg-red-500/10 transition disabled:opacity-40"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

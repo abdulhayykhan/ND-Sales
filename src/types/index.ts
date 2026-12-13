@@ -62,6 +62,7 @@ export interface SaleEntry {
   createdAt: number;
   updatedAt?: number | null;
   updatedBy?: string | null;
+  version?: number;
 }
 
 export interface SaleDraft {
@@ -106,6 +107,7 @@ export interface AuditLogEntry {
   id: string;
   action: 'edit' | 'delete';
   saleId: string;
+  version?: number;
   actorUserId: string;
   actorUsername: string;
   actorRole: UserRole;

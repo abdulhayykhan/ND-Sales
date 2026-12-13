@@ -76,7 +76,7 @@ export const DevicesManager: React.FC<DevicesManagerProps> = ({
       await updateDeviceStatus(d.id, next);
       onSuccess(
         next === 'revoked'
-          ? `${d.name} revoked — device automatically logged out.`
+          ? `${d.name} revoked, device automatically logged out.`
           : `${d.name} reactivated.`
       );
     } catch (err) {

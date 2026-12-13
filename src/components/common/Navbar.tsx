@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Download,
+  KeyRound,
   Laptop,
   LogOut,
   Smartphone,
@@ -17,7 +18,7 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 export const Navbar: React.FC = () => {
-  const { user, device, logout } = useAuth();
+  const { user, device, logout, changePassword } = useAuth();
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -27,6 +28,13 @@ export const Navbar: React.FC = () => {
   const [isStandalone, setIsStandalone] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
   const [showIOSTip, setShowIOSTip] = useState(false);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -59,6 +67,37 @@ export const Navbar: React.FC = () => {
     const res = await installPrompt.userChoice;
     if (res.outcome === 'accepted') {
       setInstallPrompt(null);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordError(null);
+    setPasswordMessage(null);
+    if (newPassword.length < 8) {
+      setPasswordError('New password kam az kam 8 characters ka hona chahiye.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('New password aur confirm password match nahi karte.');
+      return;
+    }
+    setPasswordBusy(true);
+    try {
+      await changePassword(currentPassword, newPassword);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setPasswordMessage('Password change ho gaya hai.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Password change failed.';
+      setPasswordError(
+        msg.includes('wrong-password') || msg.includes('invalid-credential')
+          ? 'Current password galat hai.'
+          : msg
+      );
+    } finally {
+      setPasswordBusy(false);
     }
   };
 
@@ -103,7 +142,7 @@ export const Navbar: React.FC = () => {
         <div className="flex items-center gap-2">
           {/* Online/Offline Pill */}
           <span
-            title={isOnline ? 'Live Cloud Sync Active' : 'Offline — queuing entries locally'}
+            title={isOnline ? 'Live Cloud Sync Active' : 'Offline, queuing entries locally'}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border ${
               isOnline
                 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
@@ -161,6 +200,14 @@ export const Navbar: React.FC = () => {
               @{user?.username}
             </span>
             <button
+              onClick={() => setShowPasswordModal(true)}
+              title="Change Password"
+              aria-label="Change Password"
+              className="p-2 rounded-xl bg-white/5 hover:bg-gold/15 hover:text-gold border border-white/10 text-dim transition"
+            >
+              <KeyRound className="w-4 h-4" />
+            </button>
+            <button
               onClick={() => void logout()}
               title="Sign Out"
               className="p-2 rounded-xl bg-white/5 hover:bg-red-500/15 hover:text-red-300 border border-white/10 text-dim transition"
@@ -170,6 +217,72 @@ export const Navbar: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {showPasswordModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="max-w-sm w-full glass-card rounded-2xl p-5 sm:p-6 shadow-card border border-gold/30 space-y-4">
+            <div>
+              <h3 className="text-lg font-bold text-cream">Change Password</h3>
+              <p className="text-xs text-dim mt-0.5">
+                Pehle current password confirm karein, phir new password
+                (kam az kam 8 characters) set karein.
+              </p>
+            </div>
+            {passwordMessage && (
+              <p className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-2.5">
+                {passwordMessage}
+              </p>
+            )}
+            {passwordError && (
+              <p className="text-xs text-red-200 bg-red-500/10 border border-red-500/30 rounded-xl px-3 py-2.5">
+                {passwordError}
+              </p>
+            )}
+            <form onSubmit={handleChangePassword} className="space-y-3">
+              <input
+                type="password"
+                autoComplete="current-password"
+                placeholder="Current password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-3.5 py-2.5 text-sm text-cream outline-none"
+              />
+              <input
+                type="password"
+                autoComplete="new-password"
+                placeholder="New password (min 8 chars)"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-3.5 py-2.5 text-sm text-cream outline-none"
+              />
+              <input
+                type="password"
+                autoComplete="new-password"
+                placeholder="Confirm new password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                className="w-full bg-[#040d1a] border border-white/15 focus:border-gold rounded-xl px-3.5 py-2.5 text-sm text-cream outline-none"
+              />
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPasswordModal(false)}
+                  className="flex-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-sm text-cream transition"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={passwordBusy}
+                  className="flex-1 py-2.5 rounded-xl bg-gold hover:bg-gold2 disabled:opacity-60 text-navy font-bold text-sm transition"
+                >
+                  {passwordBusy ? 'Changing...' : 'Change Password'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </header>
   );
 };
