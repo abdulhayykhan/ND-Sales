@@ -116,21 +116,38 @@ their sale edits and deletes. Ask staff to refresh the app after deployment.
   access, then staff signing in again. Treat the backup as insurance and
   an audit copy, not as an undo button.
 
-## 11. Firebase App Check (Staged, Optional)
+## 11. Firebase App Check (Active, Monitoring Mode)
 
-App Check code is wired in `src/lib/firebase.ts` but stays off until a
-reCAPTCHA v3 site key is configured, so production behavior does not change
-until you choose to activate it.
+App Check is activated for the production app with a reCAPTCHA Enterprise
+score-based site key. The key is registered for the ND-Sales web app in
+the Firebase project, restricted to the production domain, and set as
+`VITE_FIREBASE_APP_CHECK_SITE_KEY` in Vercel. The client uses
+`ReCaptchaEnterpriseProvider` in `src/lib/firebase.ts`, wrapped so App
+Check can never block the counter app from loading. The site key is
+public by design, it is not a secret.
 
-1. Firebase Console, Build, App Check, register the ND-Sales web app with
-   the reCAPTCHA v3 provider and copy the site key.
-2. Add `VITE_FIREBASE_APP_CHECK_SITE_KEY` with that key in Vercel
-   environment variables and redeploy.
-3. Watch the App Check metrics for several days. Confirm real counter
-   devices show as verified before touching enforcement.
-4. Only then enable enforcement for Firestore and Authentication, one at a
-   time, during shop-closed hours. Enforcing too early can lock out staff
-   devices whose tokens are not yet flowing.
+Enforcement is intentionally OFF. The app sends attestation tokens and
+Firebase records metrics, but no request is rejected for a missing or
+invalid token yet. Do not enforce until the metrics prove real devices
+are flowing:
+
+1. Wait at least 7 days of normal shop use after activation, and make
+   sure every counter device has opened the refreshed app and signed in.
+2. Firebase Console, Build, App Check, open the metrics for Firestore
+   and Authentication. Confirm the large majority of requests from real
+   devices show as verified, and investigate any unverified traffic
+   before enforcing. Old cached clients that never refreshed will show
+   as unverified, ask staff to refresh first.
+3. Enable enforcement for one service at a time, during shop-closed
+   hours, starting with Firestore. Watch the next full shop day for
+   staff sign-in or sale entry failures before enforcing the next
+   service, Authentication.
+4. If staff get locked out after enforcing, turn enforcement back off
+   for that service in the same console screen. That takes effect
+   without an app redeploy.
+
+Enforcing too early can lock out staff devices whose tokens are not yet
+flowing, which is why monitoring comes first.
 
 ## 12. Security Headers
 

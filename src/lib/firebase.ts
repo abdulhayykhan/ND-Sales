@@ -1,5 +1,5 @@
 import { FirebaseApp, getApps, initializeApp } from 'firebase/app';
-import { ReCaptchaV3Provider, initializeAppCheck } from 'firebase/app-check';
+import { ReCaptchaEnterpriseProvider, initializeAppCheck } from 'firebase/app-check';
 import {
   Auth,
   browserLocalPersistence,
@@ -44,13 +44,14 @@ if (isFirebaseConfigured) {
   const existing = getApps().find((a) => a.name === '[DEFAULT]');
   app = existing || initializeApp(firebaseConfig);
 
-  // App Check is staged: it only activates when a reCAPTCHA v3 site key
-  // is configured, so production behavior is unchanged until then.
-  // Monitor App Check metrics in the Firebase console before enforcing.
+  // App Check uses a reCAPTCHA Enterprise site key and only activates
+  // when that key is configured. Enforcement stays off in Firebase
+  // until metrics show real counter devices as verified. See
+  // FIREBASE_SETUP.md section 11 before enforcing.
   if (appCheckSiteKey && !existing && !useEmulators) {
     try {
       initializeAppCheck(app, {
-        provider: new ReCaptchaV3Provider(appCheckSiteKey),
+        provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey),
         isTokenAutoRefreshEnabled: true,
       });
     } catch {

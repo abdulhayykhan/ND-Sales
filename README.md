@@ -61,6 +61,7 @@ fictional demo data. No live shop data is shown.
 - **Real-Time Device Revocation:** Device records belong to one user each, so a shared counter browser keeps a separate record per staff member and ownership cannot be transferred or hijacked. Revoking a device in the Admin panel immediately signs that device out via live Firestore snapshot listeners.
 - **Strict Document Validation:** Rules validate field sets, types, string lengths, integer quantity, price bounds, price arithmetic, category and payment allowlists, username against the caller profile, device ownership, and server timestamps for sales and outflows.
 - **Account Security:** New passwords must be at least 8 characters. Signed-in users can change their own password after re-entering the current password. See [FIREBASE_SETUP.md](./FIREBASE_SETUP.md) for owner recovery and staff reset limits.
+- **App Check (Monitoring):** Firebase App Check is active with a reCAPTCHA Enterprise site key, so real counter devices send attestation tokens. Enforcement is intentionally still off while metrics are reviewed. See [FIREBASE_SETUP.md](./FIREBASE_SETUP.md) section 11 for the enforcement timeline.
 
 ### 5. Visual Admin Analytics & Management
 - **KPI Overview:** Gross sales, cash vs. online split, total orders, average sale value, total discounts given, active devices, each outflow category (expenses, purchases, maintenance, wages), and net amount after outflows.
