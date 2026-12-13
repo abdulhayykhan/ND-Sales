@@ -95,3 +95,48 @@ their sale edits and deletes. Ask staff to refresh the app after deployment.
 - Each device record belongs to one user. On a shared counter browser, each
   staff member gets their own device record with the same device name.
   Revoking one record signs out that user on that browser, not every user.
+
+## 10. Backup Routine
+
+- Admin tab **Backup** downloads one JSON file with sales, outflows, audit
+  logs, services, devices, and staff profiles. Passwords are never in the
+  file, they live only in Firebase Auth.
+- Download a backup at least weekly, and before any big change. Keep copies
+  in two places, for example the shop computer plus a personal drive or USB.
+  A backup that only exists on the same device is not a backup.
+- Sales and outflows export the latest 1500 records and audit logs the
+  latest 500, the same limits as the app queries. If a collection hits its
+  limit, the Backup tab warns after export and the JSON itself carries
+  `possiblyTruncated` flags, so a partial backup is never mistaken for a
+  full one. For older history, also keep monthly CSV exports from Sales
+  Logs and Other Logs with a small date range.
+- Restore is not one-click. The security rules rightly reject bulk writes
+  that do not look like real counter activity, so restoring means a
+  developer re-importing the JSON with the Firebase Admin SDK or console
+  access, then staff signing in again. Treat the backup as insurance and
+  an audit copy, not as an undo button.
+
+## 11. Firebase App Check (Staged, Optional)
+
+App Check code is wired in `src/lib/firebase.ts` but stays off until a
+reCAPTCHA v3 site key is configured, so production behavior does not change
+until you choose to activate it.
+
+1. Firebase Console, Build, App Check, register the ND-Sales web app with
+   the reCAPTCHA v3 provider and copy the site key.
+2. Add `VITE_FIREBASE_APP_CHECK_SITE_KEY` with that key in Vercel
+   environment variables and redeploy.
+3. Watch the App Check metrics for several days. Confirm real counter
+   devices show as verified before touching enforcement.
+4. Only then enable enforcement for Firestore and Authentication, one at a
+   time, during shop-closed hours. Enforcing too early can lock out staff
+   devices whose tokens are not yet flowing.
+
+## 12. Security Headers
+
+`vercel.json` ships a Content-Security-Policy plus `nosniff`, referrer,
+frame, and permissions headers. The policy allows the Firebase Auth and
+Firestore endpoints, Google Fonts, and reCAPTCHA for App Check, and keeps
+`microphone=(self)` so voice entry keeps working. If you add a new external
+service, update the CSP in the same change and test sign-in, sale entry,
+and voice entry before deploying.

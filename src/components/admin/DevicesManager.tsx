@@ -71,6 +71,15 @@ export const DevicesManager: React.FC<DevicesManagerProps> = ({
       return;
     }
     const next = d.status === 'active' ? 'revoked' : 'active';
+    if (
+      !window.confirm(
+        next === 'revoked'
+          ? `"${d.name}" (${d.username}) revoke karein? Ye device foran sign out ho jayegi.`
+          : `"${d.name}" (${d.username}) dobara activate karein?`
+      )
+    ) {
+      return;
+    }
     setBusyId(d.id);
     try {
       await updateDeviceStatus(d.id, next);

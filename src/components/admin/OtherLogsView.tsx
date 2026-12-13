@@ -6,7 +6,7 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
-import { DatePreset, formatDateTime, formatPKR } from '../../lib/format';
+import { DatePreset, buildCsv, formatDateTime, formatPKR } from '../../lib/format';
 import { deleteOutflowEntry } from '../../lib/salesService';
 import { DeviceRecord, OutflowEntry, OutflowType } from '../../types';
 
@@ -50,14 +50,6 @@ const TYPE_META: Record<OutflowType, { label: string; badgeClass: string }> = {
     badgeClass: 'bg-purple-500/15 text-purple-300 border-purple-500/30',
   },
 };
-
-function escapeCsv(val: string | number): string {
-  const s = String(val ?? '');
-  if (/[",\n]/.test(s)) {
-    return `"${s.replace(/"/g, '""')}"`;
-  }
-  return s;
-}
 
 export const OtherLogsView: React.FC<OtherLogsViewProps> = ({
   entries,
@@ -136,9 +128,7 @@ export const OtherLogsView: React.FC<OtherLogsViewProps> = ({
       e.deviceName,
       e.username,
     ]);
-    const csv = [headers, ...rows]
-      .map((r) => r.map(escapeCsv).join(','))
-      .join('\n');
+    const csv = '\uFEFF' + buildCsv([headers, ...rows]);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

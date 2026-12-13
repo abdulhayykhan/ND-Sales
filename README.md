@@ -9,6 +9,9 @@
     <a href="https://naeemdocumentation.com"><strong>Naeem Documentation</strong></a> ·
     <a href="./FIREBASE_SETUP.md"><strong>Setup & Deploy Guide</strong></a>
   </p>
+  <p>
+    <a href="https://github.com/abdulhayykhan/ND-Sales/actions/workflows/ci.yml"><img src="https://github.com/abdulhayykhan/ND-Sales/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  </p>
 </div>
 
 ---
@@ -16,6 +19,17 @@
 ## Overview
 
 **ND-Sales** is a mobile-first **Progressive Web App (PWA)** built for **Naeem Documentation** to digitize counter sales tracking across mobile phones, tablets, and desktop PCs. It pairs a fast counter entry workflow with real-time **Cloud Firestore** synchronization, **device-level accountability**, **Firestore rules that enforce an audit record for every sale edit and delete**, and a **visual Admin analytics dashboard** styled in Naeem Documentation's Navy (`#05101f`) and Gold (`#f7a928`) palette.
+
+---
+
+## Screenshots
+
+Captured from the real app running against local Firebase emulators with
+fictional demo data. No live shop data is shown.
+
+| Admin Analytics | 1-Tap Entry | Full Entry with Voice | Audit Activity |
+| --- | --- | --- | --- |
+| ![Admin analytics with net after outflows](docs/screenshots/analytics.png) | ![1-Tap sale entry](docs/screenshots/one-tap.png) | ![Full entry with voice, quantity, and rate](docs/screenshots/full-entry.png) | ![Audit activity before and after](docs/screenshots/audit-logs.png) |
 
 ---
 
@@ -56,7 +70,9 @@
   - **Top Earning Services** (Horizontal bar chart)
   - **Peak Counter Hours** (Hourly order volume bar chart)
   - **Device-Wise Sales Activity** (Entries, revenue, and last-seen status per device)
-- **Live Management Tabs:** Edit/delete logs + CSV export, Admin-only Other Logs for outflows with CSV export, rename/revoke connected devices, add/update service rates, and create new staff logins on the Firebase Spark free tier using a secondary Firebase Auth instance.
+- **Live Management Tabs:** Edit/delete logs + CSV export, Admin-only Other Logs for outflows with CSV export, rename/revoke connected devices, add/update service rates, create new staff logins on the Firebase Spark free tier using a secondary Firebase Auth instance, and an Admin Backup tab that downloads a full JSON export of sales, outflows, audit logs, services, devices, and staff profiles (no passwords), flagging any collection that hit its query limit.
+- **Honest Analytics:** The headline figure is labeled Net After Outflows, daily trend includes zero-sales days, and peak hours cover all 24 hours so early or late sales are never silently dropped.
+- **CSV Safety:** Exported CSV cells are escaped against spreadsheet formula injection, so a service name or note starting with `=`, `+`, `-`, or `@` opens as plain text, not a formula.
 - **Truncation Warnings:** Sales and outflow queries load at most 1500 records and audit queries at most 500 for the selected range. When a limit is hit, the app shows a visible warning that totals, analytics, and CSV exports may under-report, instead of silently presenting partial figures.
 
 ---
@@ -70,7 +86,8 @@
 | **Charts** | Recharts |
 | **PWA & Voice** | `vite-plugin-pwa` (Workbox SW + Manifest), Browser `Web Speech API` |
 | **Backend & Auth** | Firebase Authentication + Cloud Firestore (Spark Free Tier) |
-| **Hosting** | Vercel (auto-deployed from GitHub `main`). No CI pipeline or automated deployment gate is configured yet |
+| **Hosting** | Vercel (auto-deployed from GitHub `main`), with CSP and security headers in `vercel.json` |
+| **CI** | GitHub Actions on push and pull request: typecheck, unit tests, production build, Firestore rules tests on the emulator, and a dependency audit job |
 
 ---
 
@@ -81,7 +98,7 @@ ND-Sales/
 ├── public/                        # Brand logos, favicon, and PWA PNG icons
 ├── src/
 │   ├── components/
-│   │   ├── admin/                 # AdminWorkspace, Analytics, AuditLogsView, Devices, Services, Staff
+│   │   ├── admin/                 # AdminWorkspace, Analytics, AuditLogsView, Backup, Devices, Services, Staff
 │   │   ├── auth/                  # LoginScreen, DeviceSetupModal, FirebaseSetupGuide
 │   │   ├── common/                # Navbar (sync, PWA install, change password), Toast, TruncationWarning
 │   │   ├── reception/             # ReceptionWorkspace
@@ -89,13 +106,16 @@ ND-Sales/
 │   │   └── sales/                 # OneTapSaleForm, QuickSaleForm, SalesLogsView, Edit/Delete modals
 │   ├── context/AuthContext.tsx    # Auth persistence, bootstrap flow, device listener
 │   ├── data/defaultServices.ts    # 48 pre-seeded services across 7 categories
-│   ├── lib/                       # firebase.ts, device.ts, format.ts, salesService.ts, voiceParser.ts
+│   ├── lib/                       # firebase.ts, analytics.ts, device.ts, format.ts, salesService.ts, voiceParser.ts
 │   └── types/index.ts             # Shared TypeScript interfaces
-├── tests/                         # Node unit tests for write queueing and audit ID helpers
+├── tests/                         # Node unit tests: voice parser, CSV safety, analytics, offline queueing
+├── tests-rules/                   # Firestore rules tests on the emulator
+├── docs/screenshots/              # README screenshots from emulator demo data
+├── .github/workflows/ci.yml       # CI: typecheck, tests, build, rules tests, audit
 ├── firebase.json                  # Firestore & Auth CLI configuration
 ├── firestore.indexes.json         # Composite index for own-outflow queries
 ├── firestore.rules                # Role-based Firestore security rules
-├── vercel.json                    # SPA rewrites and PWA cache headers
+├── vercel.json                    # SPA rewrites, CSP and security headers, PWA cache headers
 ├── vite.config.ts                 # Vite + code splitting + VitePWA config
 └── FIREBASE_SETUP.md              # Step-by-step Firebase & Vercel setup guide
 ```
@@ -134,7 +154,10 @@ npm run dev
 # 5. Run unit tests
 npm test
 
-# 6. Build for production
+# 6. Run Firestore rules tests (needs Java 21+ and firebase-tools)
+npm run test:rules
+
+# 7. Build for production
 npm run build
 ```
 

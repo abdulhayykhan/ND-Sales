@@ -29,6 +29,7 @@ import {
   registerOrUpdateDevice,
   seedDefaultServicesIfEmpty,
   subscribeDeviceRecord,
+  subscribeUserProfile,
   touchDeviceHeartbeat,
 } from '../lib/salesService';
 import { AppUser, DeviceRecord } from '../types';
@@ -68,6 +69,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [deviceId, setDeviceId] = useState('');
   const deviceIdRef = useRef<string>('');
   const deviceUnsubRef = useRef<(() => void) | null>(null);
+  const profileUnsubRef = useRef<(() => void) | null>(null);
+  const profileRef = useRef<AppUser | null>(null);
   const registeringRef = useRef(false);
   const bootstrappingRef = useRef(false);
 
@@ -78,6 +81,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       deviceUnsubRef.current();
       deviceUnsubRef.current = null;
     }
+    if (profileUnsubRef.current) {
+      profileUnsubRef.current();
+      profileUnsubRef.current = null;
+    }
+    profileRef.current = null;
     if (auth) {
       await signOut(auth).catch(() => {});
     }
@@ -157,6 +165,44 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [performSignOut]
   );
 
+  // Live profile watch: deactivation signs the session out cleanly and
+  // role changes update the workspace without a manual refresh.
+  const attachProfileListener = useCallback(
+    (initial: AppUser) => {
+      if (profileUnsubRef.current) {
+        profileUnsubRef.current();
+        profileUnsubRef.current = null;
+      }
+      profileRef.current = initial;
+      profileUnsubRef.current = subscribeUserProfile(
+        initial.uid,
+        (profile) => {
+          if (!profile) {
+            void performSignOut(
+              'Account profile not found. Ask Admin to set up your user.'
+            );
+            return;
+          }
+          if (!profile.active) {
+            void performSignOut('Your account has been deactivated by Admin.');
+            return;
+          }
+          const prev = profileRef.current;
+          profileRef.current = profile;
+          setUser(profile);
+          if (prev && prev.role !== profile.role) {
+            attachDeviceListener(profile);
+          }
+        },
+        () => {
+          // A transient listener error keeps the current session; the
+          // next sign-in re-verifies the profile from scratch.
+        }
+      );
+    },
+    [attachDeviceListener, performSignOut]
+  );
+
   useEffect(() => {
     if (!isFirebaseConfigured || !auth) {
       setLoading(false);
@@ -171,6 +217,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (deviceUnsubRef.current) {
         deviceUnsubRef.current();
         deviceUnsubRef.current = null;
+      }
+      if (profileUnsubRef.current) {
+        profileUnsubRef.current();
+        profileUnsubRef.current = null;
       }
 
       if (!fbUser) {
@@ -202,6 +252,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         setBootstrapNeeded(false);
         setUser(profile);
+        attachProfileListener(profile);
 
         if (profile.role === 'admin') {
           void seedDefaultServicesIfEmpty().catch(() => {});
@@ -221,8 +272,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (deviceUnsubRef.current) {
         deviceUnsubRef.current();
       }
+      if (profileUnsubRef.current) {
+        profileUnsubRef.current();
+      }
     };
-  }, [performSignOut, attachDeviceListener]);
+  }, [performSignOut, attachDeviceListener, attachProfileListener]);
 
   // Keep device lastActiveAt updated while app is open
   useEffect(() => {
@@ -270,6 +324,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
         setBootstrapNeeded(false);
         setUser(profile);
+        attachProfileListener(profile);
         setDevice(regDevice);
         setNeedsDeviceRegistration(false);
         attachDeviceListener(profile);

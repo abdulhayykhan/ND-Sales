@@ -64,6 +64,15 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
       onError('Aap apna khud ka account deactivate nahi kar sakte.');
       return;
     }
+    if (
+      !window.confirm(
+        u.active
+          ? `@${u.username} ko deactivate karein? Wo foran sign out ho jayega aur login nahi kar sakega.`
+          : `@${u.username} ko dobara activate karein?`
+      )
+    ) {
+      return;
+    }
     try {
       await updateUserActive(u.uid, !u.active);
       onSuccess(
@@ -80,6 +89,16 @@ export const StaffManager: React.FC<StaffManagerProps> = ({
       return;
     }
     const nextRole: UserRole = u.role === 'admin' ? 'reception' : 'admin';
+    if (
+      !window.confirm(
+        `@${u.username} ka role ${u.role} se ${nextRole} kar dein?` +
+          (nextRole === 'admin'
+            ? ' Admin ko analytics, wages, rates aur staff management sab access mil jayega.'
+            : '')
+      )
+    ) {
+      return;
+    }
     try {
       await updateUserRole(u.uid, nextRole);
       onSuccess(`@${u.username} role updated to ${nextRole}.`);

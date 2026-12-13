@@ -471,6 +471,10 @@ export const QuickSaleForm: React.FC<QuickSaleFormProps> = ({
 
   const handleRepeatLast = () => {
     if (!repeatCandidate || submitting) return;
+    const ok = window.confirm(
+      `Repeat last sale? ${repeatCandidate.serviceName} x${repeatCandidate.qty}, ${formatPKR(repeatCandidate.finalPrice)} (${repeatCandidate.paymentMode}).`
+    );
+    if (!ok) return;
     void submitDraft(repeatCandidate, '🔁 Repeated');
   };
 

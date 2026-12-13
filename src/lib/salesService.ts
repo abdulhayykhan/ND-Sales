@@ -848,3 +848,111 @@ export async function deleteOutflowEntry(entryId: string): Promise<void> {
   const firestore = requireDb();
   await deleteDoc(doc(firestore, 'outflows', entryId));
 }
+
+/**
+ * Live profile listener so Admin deactivation or role changes take effect
+ * in an already signed-in session instead of leaving a broken UI.
+ */
+export function subscribeUserProfile(
+  uid: string,
+  onChange: (profile: AppUser | null) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const firestore = requireDb();
+  return onSnapshot(
+    doc(firestore, 'users', uid),
+    (snap) => {
+      if (!snap.exists()) {
+        onChange(null);
+        return;
+      }
+      const data = snap.data({ serverTimestamps: 'estimate' });
+      onChange({
+        uid: snap.id,
+        username: String(data.username || 'staff'),
+        displayName: String(data.displayName || data.username || 'Staff'),
+        role: data.role === 'admin' ? 'admin' : 'reception',
+        active: data.active !== false,
+        createdAt: toMillis(data.createdAt),
+      });
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export interface BackupExport {
+  exportedAt: string;
+  counts: Record<string, number>;
+  possiblyTruncated: Record<string, boolean>;
+  limits: Record<string, number>;
+  data: Record<string, Record<string, unknown>[]>;
+}
+
+function backupValue(val: unknown): unknown {
+  if (val instanceof Timestamp) return val.toMillis();
+  if (Array.isArray(val)) return val.map(backupValue);
+  if (val && typeof val === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      out[k] = backupValue(v);
+    }
+    return out;
+  }
+  return val;
+}
+
+/**
+ * Admin full data export for backup. Sales, outflows, and audit logs use
+ * the same query limits as the app, and the result flags any collection
+ * that hit its limit so a partial backup is never mistaken for a full one.
+ * User profiles contain no credentials; passwords live only in Firebase
+ * Auth and are never exported.
+ */
+export async function fetchBackupExport(): Promise<BackupExport> {
+  const firestore = requireDb();
+  const specs: { name: string; limitCount: number | null; orderField: string }[] = [
+    { name: 'sales', limitCount: SALES_QUERY_LIMIT, orderField: 'createdAt' },
+    { name: 'outflows', limitCount: OUTFLOWS_QUERY_LIMIT, orderField: 'createdAt' },
+    { name: 'auditLogs', limitCount: AUDIT_QUERY_LIMIT, orderField: 'createdAt' },
+    // Services have no createdAt; ordering by it would exclude every doc.
+    { name: 'services', limitCount: null, orderField: 'sortOrder' },
+    { name: 'devices', limitCount: null, orderField: 'createdAt' },
+    { name: 'users', limitCount: null, orderField: 'createdAt' },
+  ];
+
+  const data: Record<string, Record<string, unknown>[]> = {};
+  const counts: Record<string, number> = {};
+  const possiblyTruncated: Record<string, boolean> = {};
+  const limits: Record<string, number> = {};
+
+  for (const spec of specs) {
+    const base = collection(firestore, spec.name);
+    const q =
+      spec.limitCount === null
+        ? query(base, orderBy(spec.orderField, spec.orderField === 'sortOrder' ? 'asc' : 'desc'))
+        : query(base, orderBy(spec.orderField, 'desc'), limit(spec.limitCount));
+    const snap = await getDocs(q);
+    data[spec.name] = snap.docs.map((docSnap) => ({
+      id: docSnap.id,
+      ...(backupValue(docSnap.data()) as Record<string, unknown>),
+    }));
+    counts[spec.name] = snap.size;
+    if (spec.limitCount !== null) {
+      limits[spec.name] = spec.limitCount;
+      possiblyTruncated[spec.name] = isPossiblyTruncated(
+        snap.size,
+        spec.limitCount
+      );
+    } else {
+      possiblyTruncated[spec.name] = false;
+    }
+  }
+
+  return {
+    exportedAt: new Date().toISOString(),
+    counts,
+    possiblyTruncated,
+    limits,
+    data,
+  };
+}

@@ -1,4 +1,4 @@
-import { ServiceItem } from '../types';
+import type { ServiceItem } from '../types';
 
 export const SERVICE_CATEGORIES = [
   'Black & White / Photocopy',

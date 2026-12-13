@@ -1,12 +1,15 @@
 import { FirebaseApp, getApps, initializeApp } from 'firebase/app';
+import { ReCaptchaV3Provider, initializeAppCheck } from 'firebase/app-check';
 import {
   Auth,
   browserLocalPersistence,
+  connectAuthEmulator,
   getAuth,
   setPersistence,
 } from 'firebase/auth';
 import {
   Firestore,
+  connectFirestoreEmulator,
   getFirestore,
   initializeFirestore,
   persistentLocalCache,
@@ -29,6 +32,10 @@ export const isFirebaseConfigured = Boolean(
     firebaseConfig.appId
 );
 
+const appCheckSiteKey =
+  import.meta.env.VITE_FIREBASE_APP_CHECK_SITE_KEY?.trim() || '';
+const useEmulators = import.meta.env.VITE_FIREBASE_USE_EMULATORS === 'true';
+
 let app: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
 let dbInstance: Firestore | null = null;
@@ -36,13 +43,36 @@ let dbInstance: Firestore | null = null;
 if (isFirebaseConfigured) {
   const existing = getApps().find((a) => a.name === '[DEFAULT]');
   app = existing || initializeApp(firebaseConfig);
+
+  // App Check is staged: it only activates when a reCAPTCHA v3 site key
+  // is configured, so production behavior is unchanged until then.
+  // Monitor App Check metrics in the Firebase console before enforcing.
+  if (appCheckSiteKey && !existing && !useEmulators) {
+    try {
+      initializeAppCheck(app, {
+        provider: new ReCaptchaV3Provider(appCheckSiteKey),
+        isTokenAutoRefreshEnabled: true,
+      });
+    } catch {
+      // App Check must never block the counter app from loading.
+    }
+  }
+
   authInstance = getAuth(app);
+  if (useEmulators) {
+    connectAuthEmulator(authInstance, 'http://127.0.0.1:9099', {
+      disableWarnings: true,
+    });
+  }
   void setPersistence(authInstance, browserLocalPersistence).catch(() => {
     // Persistence falls back cleanly if browser blocks storage
   });
 
   if (existing) {
     dbInstance = getFirestore(app);
+  } else if (useEmulators) {
+    dbInstance = getFirestore(app);
+    connectFirestoreEmulator(dbInstance, '127.0.0.1', 8080);
   } else {
     try {
       dbInstance = initializeFirestore(app, {
@@ -71,7 +101,13 @@ export function getSecondaryAuth(): Auth {
   const secondaryName = 'nd-sales-staff-creator';
   const existing = getApps().find((a) => a.name === secondaryName);
   const secondaryApp = existing || initializeApp(firebaseConfig, secondaryName);
-  return getAuth(secondaryApp);
+  const secondaryAuth = getAuth(secondaryApp);
+  if (useEmulators && !existing) {
+    connectAuthEmulator(secondaryAuth, 'http://127.0.0.1:9099', {
+      disableWarnings: true,
+    });
+  }
+  return secondaryAuth;
 }
 
 const INTERNAL_DOMAIN = 'ndsales.app';

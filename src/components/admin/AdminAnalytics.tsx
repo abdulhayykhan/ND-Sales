@@ -30,7 +30,17 @@ import {
   Wallet,
   Wrench,
 } from 'lucide-react';
-import { DatePreset, formatDateTime, formatPKR, formatShortDate } from '../../lib/format';
+import {
+  DatePreset,
+  formatDateTime,
+  formatPKR,
+  getPresetRange,
+} from '../../lib/format';
+import {
+  buildDailyTrend,
+  buildHourlyTrend,
+  buildPeakHours,
+} from '../../lib/analytics';
 import { AuditLogEntry, DeviceRecord, OutflowEntry, SaleEntry } from '../../types';
 
 interface AdminAnalyticsProps {
@@ -122,14 +132,14 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({
 
     const totalOutflows =
       totalExpenses + totalPurchases + totalMaintenance + totalWages;
-    const totalRevenue = totalSales - totalOutflows;
+    const netAfterOutflows = totalSales - totalOutflows;
     const netMarginPct =
-      totalSales > 0 ? Math.round((totalRevenue / totalSales) * 100) : 0;
+      totalSales > 0 ? Math.round((netAfterOutflows / totalSales) * 100) : 0;
     const avgOrder = sales.length > 0 ? Math.round(totalSales / sales.length) : 0;
     const activeDevices = devices.filter((d) => d.status === 'active').length;
 
     return {
-      totalRevenue,
+      netAfterOutflows,
       totalSales,
       totalExpenses,
       expenseCount,
@@ -151,54 +161,14 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({
     };
   }, [sales, outflows, devices]);
 
-  // Trend chart: hourly when Today/Yesterday, daily otherwise
+  // Trend chart: hourly when Today/Yesterday, daily otherwise.
+  // Daily buckets include zero-sales days so the time axis stays honest.
   const trendData = useMemo(() => {
     const isSingleDay = datePreset === 'today' || datePreset === 'yesterday';
-    if (isSingleDay) {
-      const buckets = new Map<number, { label: string; cash: number; online: number; total: number }>();
-      for (let h = 8; h <= 23; h++) {
-        const ampm = h >= 12 ? 'PM' : 'AM';
-        const hour12 = h % 12 === 0 ? 12 : h % 12;
-        buckets.set(h, { label: `${hour12}${ampm}`, cash: 0, online: 0, total: 0 });
-      }
-      for (const s of sales) {
-        const h = new Date(s.createdAt).getHours();
-        const existing = buckets.get(h) || {
-          label: `${h}:00`,
-          cash: 0,
-          online: 0,
-          total: 0,
-        };
-        if (s.paymentMode === 'cash') existing.cash += s.finalPrice;
-        else existing.online += s.finalPrice;
-        existing.total += s.finalPrice;
-        buckets.set(h, existing);
-      }
-      return Array.from(buckets.entries())
-        .sort((a, b) => a[0] - b[0])
-        .map(([, v]) => v);
-    }
-
-    const dayMap = new Map<string, { ts: number; label: string; cash: number; online: number; total: number }>();
-    for (const s of sales) {
-      const d = new Date(s.createdAt);
-      d.setHours(0, 0, 0, 0);
-      const ts = d.getTime();
-      const key = String(ts);
-      const cur = dayMap.get(key) || {
-        ts,
-        label: formatShortDate(ts),
-        cash: 0,
-        online: 0,
-        total: 0,
-      };
-      if (s.paymentMode === 'cash') cur.cash += s.finalPrice;
-      else cur.online += s.finalPrice;
-      cur.total += s.finalPrice;
-      dayMap.set(key, cur);
-    }
-    return Array.from(dayMap.values()).sort((a, b) => a.ts - b.ts);
-  }, [sales, datePreset]);
+    if (isSingleDay) return buildHourlyTrend(sales);
+    const { startMs, endMs } = getPresetRange(datePreset, customStart, customEnd);
+    return buildDailyTrend(sales, startMs, endMs);
+  }, [sales, datePreset, customStart, customEnd]);
 
   // Category Donut Chart
   const categoryData = useMemo(() => {
@@ -236,24 +206,8 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({
       }));
   }, [sales]);
 
-  // Peak Hours Bar Chart
-  const peakHoursData = useMemo(() => {
-    const hours = new Map<number, { hour: string; orders: number; revenue: number }>();
-    for (let h = 9; h <= 23; h++) {
-      const ampm = h >= 12 ? 'p' : 'a';
-      const hr = h % 12 === 0 ? 12 : h % 12;
-      hours.set(h, { hour: `${hr}${ampm}`, orders: 0, revenue: 0 });
-    }
-    for (const s of sales) {
-      const h = new Date(s.createdAt).getHours();
-      const bucket = hours.get(h);
-      if (bucket) {
-        bucket.orders += 1;
-        bucket.revenue += s.finalPrice;
-      }
-    }
-    return Array.from(hours.values());
-  }, [sales]);
+  // Peak Hours Bar Chart: full 24 hours, nothing silently dropped
+  const peakHoursData = useMemo(() => buildPeakHours(sales), [sales]);
 
   // Device-wise Breakdown (combining registered devices + any sales logged)
   const deviceStats = useMemo(() => {
@@ -393,23 +347,23 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({
       <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
         <div
           className={`glass-card rounded-2xl p-4 ${
-            kpis.totalRevenue >= 0 ? 'border-emerald-500/30' : 'border-red-500/35'
+            kpis.netAfterOutflows >= 0 ? 'border-emerald-500/30' : 'border-red-500/35'
           }`}
         >
           <div className="flex items-center justify-between text-dim text-xs mb-1.5">
-            <span>Total Revenue</span>
+            <span>Net After Outflows</span>
             <Wallet
               className={`w-4 h-4 ${
-                kpis.totalRevenue >= 0 ? 'text-emerald-400' : 'text-red-400'
+                kpis.netAfterOutflows >= 0 ? 'text-emerald-400' : 'text-red-400'
               }`}
             />
           </div>
           <p
             className={`text-xl sm:text-2xl font-mono font-bold ${
-              kpis.totalRevenue >= 0 ? 'text-emerald-300' : 'text-red-300'
+              kpis.netAfterOutflows >= 0 ? 'text-emerald-300' : 'text-red-300'
             }`}
           >
-            {loading ? '...' : formatPKR(kpis.totalRevenue)}
+            {loading ? '...' : formatPKR(kpis.netAfterOutflows)}
           </p>
           <p className="text-[11px] text-dim mt-1">
             Net after outflows ({kpis.netMarginPct}%)
@@ -551,10 +505,10 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({
               Total Sales ({formatPKR(kpis.totalSales)}) − Total Outflows ({formatPKR(kpis.totalOutflows)}) ={' '}
               <span
                 className={`font-mono font-bold ${
-                  kpis.totalRevenue >= 0 ? 'text-emerald-300' : 'text-red-300'
+                  kpis.netAfterOutflows >= 0 ? 'text-emerald-300' : 'text-red-300'
                 }`}
               >
-                {formatPKR(kpis.totalRevenue)}
+                {formatPKR(kpis.netAfterOutflows)}
               </span>
             </p>
           </div>
@@ -811,7 +765,7 @@ export const AdminAnalytics: React.FC<AdminAnalyticsProps> = ({
         <div className="glass-card rounded-2xl p-4 sm:p-5 space-y-3">
           <div>
             <h3 className="text-sm font-bold text-cream">Peak Counter Hours</h3>
-            <p className="text-xs text-dim">Order volume by hour of day</p>
+            <p className="text-xs text-dim">Order volume by hour of day, all 24 hours</p>
           </div>
 
           <div className="h-64 w-full">

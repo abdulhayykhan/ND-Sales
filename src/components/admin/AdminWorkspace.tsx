@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
+  DatabaseBackup,
   FileSpreadsheet,
   History,
   Laptop,
@@ -41,6 +42,7 @@ import { OneTapSaleForm } from '../sales/OneTapSaleForm';
 import { QuickSaleForm } from '../sales/QuickSaleForm';
 import { SalesLogsView } from '../sales/SalesLogsView';
 import { AdminAnalytics } from './AdminAnalytics';
+import { BackupExportView } from './BackupExportView';
 import { AuditLogsView } from './AuditLogsView';
 import { DevicesManager } from './DevicesManager';
 import { OtherLogsView } from './OtherLogsView';
@@ -60,7 +62,8 @@ type AdminTab =
   | 'activity'
   | 'devices'
   | 'services'
-  | 'staff';
+  | 'staff'
+  | 'backup';
 
 interface AdminWorkspaceProps {
   onSuccess: (msg: string) => void;
@@ -81,6 +84,7 @@ const TABS: { id: AdminTab; label: string; icon: React.FC<{ className?: string }
   { id: 'devices', label: 'Devices', icon: Laptop },
   { id: 'services', label: 'Rates', icon: Tag },
   { id: 'staff', label: 'Staff', icon: Users },
+  { id: 'backup', label: 'Backup', icon: DatabaseBackup },
 ];
 
 export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
@@ -202,7 +206,8 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
     tab === 'activity' ||
     tab === 'devices' ||
     tab === 'services' ||
-    tab === 'staff';
+    tab === 'staff' ||
+    tab === 'backup';
 
   return (
     <>
@@ -425,6 +430,10 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
             onError={onError}
           />
         )}
+
+        {tab === 'backup' && (
+          <BackupExportView onSuccess={onSuccess} onError={onError} />
+        )}
       </div>
 
       {/* Mobile "More" Drawer */}
@@ -504,6 +513,12 @@ export const AdminWorkspace: React.FC<AdminWorkspaceProps> = ({
                   label: 'Staff Logins',
                   desc: 'Create & manage reception accounts',
                   icon: Users,
+                },
+                {
+                  id: 'backup',
+                  label: 'Data Backup',
+                  desc: 'Full JSON export download karein',
+                  icon: DatabaseBackup,
                 },
               ] as const
             ).map((item) => {

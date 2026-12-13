@@ -1,4 +1,4 @@
-import { SaleEntry } from '../types';
+import type { SaleEntry } from '../types';
 
 export function formatPKR(amount: number): string {
   const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
@@ -95,12 +95,25 @@ export function getPresetRange(
   return startMs <= endMs ? { startMs, endMs } : { startMs: endMs, endMs: startMs };
 }
 
-function csvEscape(val: string | number | boolean): string {
-  const str = String(val ?? '');
+/**
+ * Escape one CSV cell. String cells that a spreadsheet could interpret as
+ * a formula (leading =, +, -, @, tab, or carriage return, optionally after
+ * spaces) are prefixed with a single quote so they open as plain text.
+ * Numeric cells are left untouched so amounts stay numeric.
+ */
+export function csvEscape(val: string | number | boolean): string {
+  let str = String(val ?? '');
+  if (typeof val === 'string' && /^\s*[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
   if (/[",\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
   return str;
+}
+
+export function buildCsv(rows: (string | number | boolean)[][]): string {
+  return rows.map((row) => row.map(csvEscape).join(',')).join('\r\n');
 }
 
 export function exportSalesToCSV(sales: SaleEntry[], filename: string): void {
@@ -136,9 +149,7 @@ export function exportSalesToCSV(sales: SaleEntry[], filename: string): void {
     s.note || '',
   ]);
 
-  const csvContent =
-    '\uFEFF' +
-    [headers, ...rows].map((row) => row.map(csvEscape).join(',')).join('\r\n');
+  const csvContent = '\uFEFF' + buildCsv([headers, ...rows]);
 
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);

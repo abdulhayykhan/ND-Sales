@@ -1,4 +1,4 @@
-import { PaymentMode, ServiceItem } from '../types';
+import type { PaymentMode, ServiceItem } from '../types';
 
 export interface ParsedVoiceSale {
   serviceName: string;
@@ -313,7 +313,7 @@ function normalizeTranscript(raw: string): string {
   // Ensure zero Urdu script survives into downstream fields
   s = transliterateRemainingUrdu(s);
 
-  s = s.replace(/rs\.?/g, ' rs ').replace(/pkr/g, ' rs ');
+  s = s.replace(/\brs\.?\b/g, ' rs ').replace(/\bpkr\b/g, ' rs ');
 
   // Normalize common English / Roman Urdu speech-to-text variants
   s = s
@@ -348,6 +348,36 @@ function normalizeTranscript(raw: string): string {
   s = s.replace(
     /\b(one|ek|aik|two|do|three|teen|four|char|chaar|five|paanch|panch|six|chhe|che|seven|saat|eight|aath|nine|nau|ten|das)\s+(thousand|hazar|hazaar)\b/g,
     (_, mult: string) => String((NUMBER_WORDS[mult] || 1) * 1000)
+  );
+
+  // Compound spoken amounts: "two hundred fifty", "do sau pachas",
+  // "one thousand five hundred", "twenty five", "bees paanch".
+  const compoundTens =
+    'twenty|bees|thirty|tees|forty|chalis|fifty|pachas|sixty|saath|seventy|sattar|eighty|assi|ninety|nabbe';
+  const compoundOnes =
+    'one|ek|aik|two|do|three|teen|four|char|chaar|five|paanch|panch|six|chhe|che|seven|saat|eight|aath|nine|nau';
+  s = s.replace(
+    new RegExp(`\\b(\\d+)\\s+(?:${compoundTens})\\b`, 'g'),
+    (whole, base: string) => {
+      const tensWord = whole.split(/\s+/)[1];
+      return String(Number(base) + (NUMBER_WORDS[tensWord] || 0));
+    }
+  );
+  s = s.replace(
+    new RegExp(`\\b(\\d+)\\s+(?:${compoundOnes})\\b`, 'g'),
+    (whole, base: string) => {
+      const baseNum = Number(base);
+      if (baseNum < 100 || baseNum % 100 !== 0) return whole;
+      const onesWord = whole.split(/\s+/)[1];
+      return String(baseNum + (NUMBER_WORDS[onesWord] || 0));
+    }
+  );
+  s = s.replace(
+    new RegExp(`\\b(?:${compoundTens})\\s+(?:${compoundOnes})\\b`, 'g'),
+    (whole) => {
+      const [tensWord, onesWord] = whole.split(/\s+/);
+      return String((NUMBER_WORDS[tensWord] || 0) + (NUMBER_WORDS[onesWord] || 0));
+    }
   );
 
   s = s.replace(
@@ -422,7 +452,8 @@ function fuzzyTokenScore(qt: string, targetTokens: string[]): number {
   for (const tt of targetTokens) {
     if (tt === qt) return 1.3;
     if (qt.length >= 3 && tt.length >= 3 && (tt.startsWith(qt) || qt.startsWith(tt))) {
-      best = Math.max(best, 1.0);
+      const ratio = Math.min(qt.length, tt.length) / Math.max(qt.length, tt.length);
+      best = Math.max(best, 0.65 + 0.35 * ratio);
       continue;
     }
     if (qt.length >= 4 && tt.length >= 4) {
@@ -486,14 +517,15 @@ function scoreServiceMatch(query: string, srv: ServiceItem): number {
 
   if (matchedTokens === 0) return 0;
 
-  const coverage = matchedTokens / qTokens.length;
+  const coverage = Math.min(1, matchedTokens / qTokens.length);
   if (qTokens.length >= 2 && coverage < 0.45) return 0;
+  if (qTokens.length === 1 && matchedTokens < 0.9) return 0;
 
   let score = coverage * 100 + matchedTokens * 15;
 
   // Penalize A3/A5/Plotter/Double/Canva variants unless explicitly requested
-  if (/\ba3\b/.test(nameClean) && !qTokens.includes('a3')) score -= 45;
-  if (/\ba5\b/.test(nameClean) && !qTokens.includes('a5')) score -= 45;
+  if (/\ba3\b/.test(nameClean) && !qTokens.includes('a3')) score -= 85;
+  if (/\ba5\b/.test(nameClean) && !qTokens.includes('a5')) score -= 85;
   if (/\bplotter\b/.test(nameClean) && !qTokens.includes('plotter')) score -= 35;
   if (/\b200\b/.test(nameClean) && !qTokens.includes('200')) score -= 35;
   if (/\b100\b/.test(nameClean) && !qTokens.includes('100')) score -= 25;
@@ -669,7 +701,7 @@ export function parseVoiceSaleCommand(
 
   const finalServiceName = matchedService
     ? matchedService.name
-    : toTitleCase(serviceQuery || normalizedTranscript);
+    : toTitleCase(serviceQuery);
 
   return {
     serviceName: finalServiceName,
